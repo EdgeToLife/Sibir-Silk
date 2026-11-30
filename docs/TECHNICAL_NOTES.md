@@ -1,12 +1,12 @@
-# Технические заметки Sibir Cut
+# Технические заметки Sibir Silk
 
-Дата проверки: 24.09.2026.
+Основа — Sibir Cut 0.3.3 (проверка автора 24.09.2026). Форк Sibir Silk 0.1.0 оставляет только перо.
 
 ## Архитектура
 
-- `models.py` — профиль A1/UMTS, материалы, объекты и формат проекта.
-- `geometry.py` — SVG/DXF/raster import, affine transforms, simplification, ordering and drag-knife compensation.
-- `pipeline.py` — единый конвейер подготовки траекторий.
+- `models.py` — профиль A1/UMTS, калибровка пера, параметры пера (`PenSettings`), объекты и формат проекта. Проекты Sibir Cut (`material`, калибровка ножа) загружаются: нож отбрасывается.
+- `geometry.py` — SVG import, affine transforms, simplification and ordering.
+- `pipeline.py` — конвейер подготовки траекторий: только контуры, без заливки.
 - `gcode.py` — generator, statistics and second-pass safety validator.
 - `pack3mf.py` — packaging and structural inspection of `.gcode.3mf`.
 - `app.py` — Russian desktop UI.
@@ -28,7 +28,7 @@ The repository contains the Windows CI workflow that builds and self-tests the f
 
 ## Drawing Z safety
 
-0.2.10 changes drawing Z semantics. PrinterProfile.work_z is treated as calibrated first-contact Z (no spring compression). MaterialProfile.drawing_press_depth derives drawing Z as contact_z - press_depth, while drawing_lift_height derives safe drawing Z as at least contact_z + lift_height. Pressure is hard-limited to 0…0.5 mm and lift must be at least 3 mm. In drawing mode every pen-up move is followed by M400 before XY travel, and every pen-down move is followed by M400 before drawing.
+0.2.10 changes drawing Z semantics. PrinterProfile.work_z is treated as calibrated first-contact Z (no spring compression). PenSettings.drawing_press_depth (MaterialProfile in Sibir Cut) derives drawing Z as contact_z - press_depth, while drawing_lift_height derives safe drawing Z as at least contact_z + lift_height. Pressure is hard-limited to 0…0.5 mm and lift must be at least 3 mm. In drawing mode every pen-up move is followed by M400 before XY travel, and every pen-down move is followed by M400 before drawing.
 
 
 ## Direct A1 G-code handoff

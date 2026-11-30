@@ -5,7 +5,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox
 from typing import Any
 
-from .lan import BambuLanClient, BambuLanError, load_lan_config, save_lan_config, check_lan_services
+from .lan import BambuLanClient, load_lan_config, save_lan_config, check_lan_services
 from .discovery import BambuLanScanner, discovery_identity_hint
 
 
@@ -73,10 +73,9 @@ def _load_tool_calibrations(app, cfg: dict[str, Any], serial: str) -> None:
     if not isinstance(per,dict):
         return
     changed=False
-    for key in ("knife","pen"):
-        raw=per.get(key)
-        if isinstance(raw,dict):
-            app.project.printer.tool_calibrations[key]=dict(raw);changed=True
+    raw=per.get("pen")
+    if isinstance(raw,dict):
+        app.project.printer.tool_calibrations["pen"]=dict(raw);changed=True
     if changed:
         app.apply_active_tool_calibration()
         try:app.after(0,app.refresh_all)
@@ -198,10 +197,10 @@ def open_printer_manager(app):
         except Exception:pass
 
     cfg=load_lan_config()
-    w=tk.Toplevel(app);app._printer_manager_window=w;w.title("Принтеры — Sibir Cut");w.geometry("980x720");w.minsize(820,600);w.transient(app)
+    w=tk.Toplevel(app);app._printer_manager_window=w;w.title("Принтеры — Sibir Silk");w.geometry("980x720");w.minsize(820,600);w.transient(app)
     root=ttk.Frame(w,padding=16);root.pack(fill="both",expand=True)
     ttk.Label(root,text="Принтеры",style="Hero.TLabel").pack(anchor="w")
-    ttk.Label(root,text="Один раз сохраните A1 — при следующих запусках Sibir Cut подключится к выбранному принтеру автоматически.",style="Muted.TLabel").pack(anchor="w",pady=(2,12))
+    ttk.Label(root,text="Один раз сохраните A1 — при следующих запусках Sibir Silk подключится к выбранному принтеру автоматически.",style="Muted.TLabel").pack(anchor="w",pady=(2,12))
 
     saved_box=ttk.LabelFrame(root,text="Мои принтеры",padding=10);saved_box.pack(fill="x")
     cols=("name","model","ip","serial","status")

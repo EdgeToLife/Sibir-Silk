@@ -49,7 +49,7 @@ def connection_error_text(host: str, exc: Exception) -> str:
         return f"Не удалось найти адрес «{host}». Введите IP с экрана принтера без http:// и без номера порта."
     if kind == "tls":
         return (f"Порт {host}:8883 доступен, но защищённое MQTT-соединение не установлено.\n\n"
-                "Проверьте LAN Only / Developer Mode и перезапустите принтер. Sibir Cut использует TLS на порту 8883; менять его на 1883 не нужно.")
+                "Проверьте LAN Only / Developer Mode и перезапустите принтер. Программа использует TLS на порту 8883; менять его на 1883 не нужно.")
     return f"Не удалось подключиться к {host}:8883. Проверьте IP и LAN/Developer Mode.\nТехническая причина: {exc}"
 
 
@@ -137,8 +137,8 @@ def build_xyz_ctrl_request(sequence_id: str, axis: str, direction: int, mode: in
 
 def _config_file() -> Path:
     base = os.getenv("LOCALAPPDATA")
-    root = Path(base) if base else Path.home() / ".sibir-cut"
-    return root / "SibirCut" / "lan.json"
+    root = Path(base) if base else Path.home() / ".sibir-silk"
+    return root / "SibirSilk" / "lan.json"
 
 
 def load_lan_config() -> dict[str, Any]:
@@ -196,12 +196,12 @@ class BambuLanClient:
         try:
             self._client = mqtt.Client(
                 mqtt.CallbackAPIVersion.VERSION2,
-                client_id=f"sibir-cut-{os.getpid()}-{self._seq}",
+                client_id=f"sibir-silk-{os.getpid()}-{self._seq}",
                 protocol=mqtt.MQTTv311,
             )
         except (AttributeError, TypeError):
             self._client = mqtt.Client(
-                client_id=f"sibir-cut-{os.getpid()}-{self._seq}",
+                client_id=f"sibir-silk-{os.getpid()}-{self._seq}",
                 protocol=mqtt.MQTTv311,
             )
         self._client.username_pw_set("bblp", self.access_code)

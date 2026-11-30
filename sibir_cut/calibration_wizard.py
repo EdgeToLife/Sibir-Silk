@@ -9,14 +9,11 @@ from .lan import load_lan_config, save_lan_config, BambuLanError
 STEPS=[
     "1  Подготовка и Home",
     "2  Безопасная высота Z",
-    "3  Рабочая / контактная Z",
+    "3  Z первого касания",
     "4  Offset X/Y",
     "5  Проверка",
 ]
 
-
-def _tool_key(value:str)->str:
-    return "pen" if value=="Ручка" else "knife"
 
 
 def _persist(app,key:str):
@@ -38,15 +35,12 @@ def open_calibration_wizard(app):
     if client is None or not getattr(client,"connected",False):
         messagebox.showerror("Калибровка","Сначала подключите принтер в окне «Принтеры».",parent=app);return
 
-    w=tk.Toplevel(app);app._calibration_wizard_window=w;w.title("Калибровка — Sibir Cut");w.geometry("1030x720");w.minsize(900,620);w.transient(app)
+    w=tk.Toplevel(app);app._calibration_wizard_window=w;w.title("Калибровка пера — Sibir Silk");w.geometry("1030x720");w.minsize(900,620);w.transient(app)
     outer=ttk.Frame(w,padding=16);outer.pack(fill="both",expand=True)
 
     head=ttk.Frame(outer);head.pack(fill="x")
-    ttk.Label(head,text="Калибровка инструмента",style="Hero.TLabel").pack(side="left")
-    tool=tk.StringVar(value="Ручка" if app.project.material.mode=="Рисование" else "Нож")
-    ttk.Label(head,text="Инструмент:").pack(side="right",padx=(8,4))
-    tool_cb=ttk.Combobox(head,textvariable=tool,values=["Нож","Ручка"],state="readonly",width=12);tool_cb.pack(side="right")
-    ttk.Label(outer,text="Калибровка выполняется один раз для каждого инструмента и выбранного A1. Потом Sibir Cut применяет её автоматически.",style="Muted.TLabel").pack(anchor="w",pady=(2,12))
+    ttk.Label(head,text="Калибровка пера",style="Hero.TLabel").pack(side="left")
+    ttk.Label(outer,text="Калибровка выполняется один раз для пера и выбранного A1. Потом Sibir Silk применяет её автоматически.",style="Muted.TLabel").pack(anchor="w",pady=(2,12))
 
     main=ttk.Frame(outer);main.pack(fill="both",expand=True)
     nav=ttk.Frame(main,width=220);nav.pack(side="left",fill="y",padx=(0,14));nav.pack_propagate(False)
@@ -63,7 +57,7 @@ def open_calibration_wizard(app):
     safe_candidate={"z":None};work_candidate={"z":None}
     step_buttons=[]
 
-    def key():return _tool_key(tool.get())
+    def key():return "pen"
     def cal():return app.project.printer.get_tool_calibration(key())
     def require_client():
         c=getattr(app,"_lan_client",None)
@@ -105,8 +99,6 @@ def open_calibration_wizard(app):
         if z is None:return
         cur=cal();app.project.printer.set_tool_calibration(key(),z=float(z),safe_z=max(float(cur["safe_z"]),float(z)+0.5),z_calibrated=True,xy_calibrated=cur.get("xy_calibrated"))
         _persist(app,key());app.apply_active_tool_calibration()
-        if key()=="pen":app.project.material.work_z=float(z)
-        else:app.project.material.work_z=float(z)
         app.refresh_all();render()
 
     def home():
@@ -173,7 +165,7 @@ def open_calibration_wizard(app):
             if abs(ox)>80 or abs(oy)>80:raise BambuLanError(f"Offset слишком большой: X={ox:.2f}, Y={oy:.2f}. Проверьте совмещение.")
             cur=cal();app.project.printer.set_tool_calibration(key(),offset_x=ox,offset_y=oy,xy_calibrated=True,z_calibrated=cur.get("z_calibrated"))
             _persist(app,key());app.apply_active_tool_calibration();app.refresh_all()
-            messagebox.showinfo("Offset",f"Сохранено для {tool.get()}:\nOffset X={ox:.3f} мм\nOffset Y={oy:.3f} мм",parent=w);render()
+            messagebox.showinfo("Offset",f"Сохранено для пера:\nOffset X={ox:.3f} мм\nOffset Y={oy:.3f} мм",parent=w);render()
         except Exception as exc:messagebox.showerror("Offset",str(exc),parent=w)
 
     def render():
@@ -182,7 +174,7 @@ def open_calibration_wizard(app):
             b.config(style="Accent.TButton" if i==step["i"] else "TButton")
         i=step["i"];cur=cal()
         if i==0:
-            title("Подготовка и Home","Сначала задаём общую физическую опорную точку сопла. Это нужно, чтобы Sibir Cut сам вычислил положение ножа/ручки относительно сопла.")
+            title("Подготовка и Home","Сначала задаём общую физическую опорную точку сопла. Это нужно, чтобы программа сама вычислила положение пера относительно сопла.")
             b=card("1. Home без UMTS")
             ttk.Label(b,text="Снимите UMTS/держатель с головы. Нажмите Home и дождитесь полной остановки.").pack(anchor="w")
             ttk.Button(b,text="Выполнить Home",command=home).pack(anchor="w",pady=(8,0))
@@ -192,7 +184,7 @@ def open_calibration_wizard(app):
             ttk.Button(b,text="Поставить сопло в опорную точку",command=set_reference).pack(anchor="w",pady=(8,0))
             ttk.Label(b,text="После остановки поставьте физическую метку под соплом. Затем установите UMTS. Эту метку используем позже для Offset X/Y.",style="Muted.TLabel",wraplength=680).pack(anchor="w",pady=(8,0))
         elif i==1:
-            title("Безопасная высота Z","Сначала настраиваем высоту, на которой нож/ручка гарантированно не касается материала.")
+            title("Безопасная высота Z","Сначала настраиваем высоту, на которой перо гарантированно не касается материала.")
             b=card("Тестовая точка")
             row=ttk.Frame(b);row.pack(anchor="w")
             ttk.Label(row,text="X").pack(side="left");ttk.Entry(row,textvariable=test_x,width=9).pack(side="left",padx=(4,12));ttk.Label(row,text="Y").pack(side="left");ttk.Entry(row,textvariable=test_y,width=9).pack(side="left",padx=4)
@@ -203,17 +195,16 @@ def open_calibration_wizard(app):
             for val in (-1.0,-0.2,-0.05,0.05,0.2,1.0):ttk.Button(row,text=f"{val:+g}",command=lambda v=val:move_z(v)).pack(side="left",padx=2)
             ttk.Button(b,text="Сохранить эту Z как безопасную",style="Accent.TButton",command=save_safe).pack(anchor="w")
         elif i==2:
-            what="первое касание ручки без нажима" if key()=="pen" else "рабочую глубину ножа"
-            title("Рабочая / контактная Z",f"Теперь из безопасной высоты маленькими шагами найдите {what}.")
+            title("Z первого касания","Теперь из безопасной высоты маленькими шагами найдите первое касание пера без нажима.")
             b=card("Точная регулировка")
             ttk.Button(b,text="Начать с безопасной Z",command=start_work).pack(anchor="w")
             ttk.Label(b,text=f"Текущая тестовая Z: {work_candidate['z'] if work_candidate['z'] is not None else '—'}").pack(anchor="w",pady=(8,0))
             row=ttk.Frame(b);row.pack(fill="x",pady=8)
             for val in (-0.5,-0.2,-0.1,-0.05,-0.02,0.02,0.05,0.1,0.2,0.5):ttk.Button(row,text=f"{val:+g}",command=lambda v=val:move_z(v)).pack(side="left",padx=2)
-            ttk.Button(b,text=("Сохранить первое касание" if key()=="pen" else "Сохранить рабочую Z ножа"),style="Accent.TButton",command=save_work).pack(anchor="w")
-            if key()=="pen":ttk.Label(b,text="Прижим ручки ниже этой Z остаётся параметром задания в «Настройках».",style="Muted.TLabel").pack(anchor="w",pady=(8,0))
+            ttk.Button(b,text="Сохранить первое касание",style="Accent.TButton",command=save_work).pack(anchor="w")
+            ttk.Label(b,text="Прижим пера ниже этой Z задаётся в «Параметрах пера».",style="Muted.TLabel").pack(anchor="w",pady=(8,0))
         elif i==3:
-            title("Offset X/Y","Совместите кончик инструмента с той самой меткой, которую сделали под соплом на первом шаге. Знак Offset вычислит программа.")
+            title("Offset X/Y","Совместите кончик пера с той самой меткой, которую сделали под соплом на первом шаге. Знак Offset вычислит программа.")
             b=card("Совмещение с меткой")
             ttk.Button(b,text="Перейти к метке на безопасной Z",command=go_offset_start).pack(anchor="w")
             row=ttk.Frame(b);row.pack(fill="x",pady=10)
@@ -222,8 +213,8 @@ def open_calibration_wizard(app):
             ps=client.position_snapshot();ttk.Label(b,text=f"Положение сопла: X={ps.get('x') if ps.get('x') is not None else '—'}  Y={ps.get('y') if ps.get('y') is not None else '—'}").pack(anchor="w")
             ttk.Button(b,text="КОНЧИК НА МЕТКЕ — сохранить Offset X/Y",style="Accent.TButton",command=save_offset).pack(anchor="w",pady=(10,0))
         else:
-            title("Проверка калибровки","Эти значения будут автоматически применяться при каждом задании выбранного типа.")
-            b=card(tool.get())
+            title("Проверка калибровки","Эти значения будут автоматически применяться при каждом задании.")
+            b=card("Перо")
             ttk.Label(b,text=status_text(),font=("Segoe UI",11,"bold"),wraplength=680).pack(anchor="w")
             ready=cur.get("calibrated")
             ttk.Label(b,text="✓ Калибровка полностью готова" if ready else "Нужно завершить XY и Z",foreground="#15803d" if ready else "#b91c1c").pack(anchor="w",pady=(8,0))
@@ -239,10 +230,7 @@ def open_calibration_wizard(app):
         if step["i"]>=len(STEPS)-1:w.destroy();return
         goto(step["i"]+1)
     def back():goto(step["i"]-1)
-    def tool_changed(event=None):
-        safe_candidate["z"]=None;work_candidate["z"]=None;render()
-
-    back_btn.config(command=back);next_btn.config(command=next_step);close_btn.config(command=w.destroy);tool_cb.bind("<<ComboboxSelected>>",tool_changed)
+    back_btn.config(command=back);next_btn.config(command=next_step);close_btn.config(command=w.destroy)
     def closed():app._calibration_wizard_window=None;w.destroy()
     w.protocol("WM_DELETE_WINDOW",closed);close_btn.config(command=closed)
     render()

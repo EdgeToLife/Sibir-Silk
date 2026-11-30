@@ -1,0 +1,3 @@
+# Зависимости для запуска из исходников: py -m pip install -r requirements.txt
+shapely>=2.0,<3
+paho-mqtt>=2.1,<3
