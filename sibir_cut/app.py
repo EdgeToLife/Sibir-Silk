@@ -75,7 +75,7 @@ class App(tk.Tk):
         li=left.inner
         tk.Label(li,text='Объекты',bg='#ffffff',fg='#0f172a',font=('Segoe UI',13,'bold')).pack(anchor='w')
         tk.Label(li,text='Импортированные контуры',bg='#ffffff',fg='#94a3b8',font=('Segoe UI',9)).pack(anchor='w',pady=(0,8))
-        self.listbox=tk.Listbox(li,exportselection=False,relief='flat',bd=0,highlightthickness=1,highlightbackground='#e2e8f0',selectbackground='#ccfbf1',selectforeground='#134e4a',font=('Segoe UI',10))
+        self.listbox=tk.Listbox(li,exportselection=False,relief='flat',bd=0,highlightthickness=1,highlightbackground='#e2e8f0',bg='#ffffff',fg='#0f172a',selectbackground='#ccfbf1',selectforeground='#134e4a',font=('Segoe UI',10))
         self.listbox.pack(fill='both',expand=True,pady=(0,12));self.listbox.bind('<<ListboxSelect>>',lambda e:self.load_obj_fields())
 
         tk.Label(li,text='Положение',bg='#ffffff',fg='#0f172a',font=('Segoe UI',11,'bold')).pack(anchor='w',pady=(2,6))

@@ -228,7 +228,9 @@ def load_svg(filename: str) -> List[Path]:
         for q in ps:out.append([_apply_mat(_apply_mat(pt,local),root_map) for pt in q])
         for child in list(e):walk(child,local)
     walk(root)
-    return out
+    # SVG Y points down, the A1 bed Y points away from the viewer (up on screen).
+    # Flip Y so the drawing reads the same on the bed as in an SVG viewer.
+    return [[(x,-y) for x,y in path] for path in out]
 
 def remove_duplicate_paths(paths: List[Path], tol=0.02) -> List[Path]:
     seen=set();out=[]

@@ -24,6 +24,9 @@ def _svg_import_regression_test(td: str) -> None:
     if len(paths)!=2: raise RuntimeError(f'SVG import returned {len(paths)} paths instead of 2')
     xs=[x for p in paths for x,_ in p]
     if abs(min(xs)-2.0)>1e-6 or abs(max(xs)-32.0)>1e-6: raise RuntimeError('SVG millimetre scale is wrong')
+    rect=next(p for p in paths if len(p)==5);line=next(p for p in paths if len(p)==3)
+    if not max(y for _,y in line) < min(y for _,y in rect):
+        raise RuntimeError('SVG Y axis is not flipped: a shape below in the SVG must be closer to the bed front (smaller Y)')
     renamed=d/'вектор.png'
     renamed.write_bytes(svg.read_bytes())
     if detect_import_kind(str(renamed))!='svg': raise RuntimeError('SVG with a wrong extension was not detected by content')

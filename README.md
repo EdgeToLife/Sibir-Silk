@@ -23,9 +23,9 @@
 - верхняя и нижняя сторона платы;
 - режимы под лаковый маркер: прокачка, пауза после опускания пера.
 
-## Запуск из исходников (Windows)
+## Запуск из исходников (Windows, macOS)
 
-Нужен Python 3.12 или новее с [python.org](https://www.python.org/downloads/windows/) (с компонентом tcl/tk).
+Нужен Python 3.12 или новее с Tk 8.6 — проще всего с [python.org](https://www.python.org/downloads/). Системный Python в macOS не подходит, см. раздел «Запуск на macOS» в инструкции.
 
 ```
 py -m pip install -r requirements.txt
