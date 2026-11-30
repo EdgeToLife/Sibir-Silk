@@ -1,12 +1,20 @@
 # Технические заметки Sibir Silk
 
-Основа — Sibir Cut 0.3.3 (проверка автора 24.09.2026). Форк Sibir Silk 0.1.0 оставляет только перо.
+Основа — Sibir Cut 0.3.3 (проверка автора 24.09.2026). Форк Sibir Silk оставляет только перо (0.1.0) и добавляет платы из Gerber (0.2.0).
 
 ## Архитектура
 
 - `models.py` — профиль A1/UMTS, калибровка пера, параметры пера (`PenSettings`), объекты и формат проекта. Проекты Sibir Cut (`material`, калибровка ножа) загружаются: нож отбрасывается.
 - `geometry.py` — SVG import (ось Y переворачивается: в SVG она направлена вниз, на столе A1 — от зрителя), affine transforms, simplification and ordering.
 - `pipeline.py` — конвейер подготовки траекторий: только контуры, без заливки.
+- `gerber.py` — RS-274X: %FS (L/T, A/I), %MO, %AD (C, R, O, P, макросы 1/4/5/20/21/22; 6/7 — внешней окружностью), D01–D03, G01–G03 + G74/G75, регионы G36/G37, %LP (Clear пропускается). Без внешних зависимостей.
+- `excellon.py` — сверловка: METRIC/INCH, LZ/TZ, `;FILE_FORMAT=a:b`, `;TYPE=PLATED/NON_PLATED`.
+- `shapes.py` — круг, капсула, многоугольник, расстояние до точки, сетка-индекс.
+- `board.py` — загрузка архива/папки, определение слоёв (имена EasyEDA/KiCad, расширения, атрибуты X2), вид стороны (низ зеркально по X), реперные отверстия.
+- `silk_check.py` — конфликты шелкографии с окнами маски: выборка по оси с шагом 0,05 мм, порог = перо/2 + запас.
+- `board_jobs.py` — размещение на столе, кресты (+ кольцо), прокачка, два задания с общей привязкой.
+- `board_preview.py`, `board_cli.py` — превью SVG, отчёт, командная строка.
+- `sample_board.py`, `board_selftest.py` — искусственная плата и её самотест (входит в `--self-test`).
 - `gcode.py` — generator, statistics and second-pass safety validator.
 - `pack3mf.py` — packaging and structural inspection of `.gcode.3mf`.
 - `app.py` — Russian desktop UI.
@@ -39,3 +47,8 @@ The repository contains the Windows CI workflow that builds and self-tests the f
 ## In-place UMTS service wait
 
 Bambu firmware controls the parking behavior of `M400 U1`; it may relocate the A1 toolhead to the printer's pause/wiper area. 0.2.10 therefore prohibits `M400 U1` in generated UMTS jobs. The service sequence is now: move to configured park XY, flush moves with `M400`, then hold in place using `M400 S<seconds>`. Old profiles containing `M400 U1` are migrated to the V3 start/end templates.
+
+
+## G-code additions in Sibir Silk 0.2.0
+
+`generate_gcode` accepts `contact_z` (overrides calibrated first-contact Z, e.g. board surface vs paper), `prime_paths` (drawn first, in order) and `reprime_paths` (one is drawn after every `PenSettings.reprime_every_mm` of drawing). `PenSettings.dwell_ms` adds `G4 P<ms>` after each pen-down; the validator already allowed G4, but its behaviour on A1 firmware is not verified yet, so the default is 0. For SVG jobs with default settings the output is unchanged.
