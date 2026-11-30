@@ -21,10 +21,9 @@ class PrinterProfile:
     tool_offset_x: float = 0.0
     tool_offset_y: float = 0.0
     tool_offset_version: int = 2
-    # Separate persistent calibration for knife and pen. "z" is working Z
-    # for the knife and first-contact Z (without pressure) for the pen.
+    # Persistent pen calibration. "z" is the first-contact Z (without pressure).
+    # The dictionary layout is kept from Sibir Cut so saved LAN profiles load as-is.
     tool_calibrations: Dict[str, Dict[str, Any]] = field(default_factory=lambda: {
-        "knife": {"offset_x": 0.0, "offset_y": 0.0, "z": 0.0, "safe_z": 5.0, "xy_calibrated": False, "z_calibrated": False, "calibrated": False},
         "pen": {"offset_x": 0.0, "offset_y": 0.0, "z": 0.0, "safe_z": 5.0, "xy_calibrated": False, "z_calibrated": False, "calibrated": False},
     })
     work_z: float = 0.0
@@ -72,13 +71,10 @@ class PrinterProfile:
         "; END SIBIR CUT JOB\n"
     )
 
-    @staticmethod
-    def tool_key_for_mode(mode: str) -> str:
-        return "pen" if str(mode or "").strip().lower() == "рисование".lower() else "knife"
-
-    def get_tool_calibration(self, key_or_mode: str) -> Dict[str, Any]:
-        key = key_or_mode if key_or_mode in ("knife", "pen") else self.tool_key_for_mode(key_or_mode)
-        base = {"offset_x": 0.0, "offset_y": 0.0, "z": 0.0, "safe_z": 5.0, "xy_calibrated": False, "z_calibrated": False, "calibrated": False}
+    def get_tool_calibration(self, key: str = "pen") -> Dict[str, Any]:
+        if key != "pen":
+            raise ValueError("only the pen tool is supported")
+        base ={"offset_x": 0.0, "offset_y": 0.0, "z": 0.0, "safe_z": 5.0, "xy_calibrated": False, "z_calibrated": False, "calibrated": False}
         raw = self.tool_calibrations.get(key, {}) if isinstance(self.tool_calibrations, dict) else {}
         if isinstance(raw, dict):
             base.update(raw)
@@ -96,8 +92,8 @@ class PrinterProfile:
         self, key: str, *, offset_x=None, offset_y=None, z=None, safe_z=None,
         xy_calibrated=None, z_calibrated=None, calibrated=None
     ) -> Dict[str, Any]:
-        if key not in ("knife", "pen"):
-            raise ValueError("tool calibration key must be knife or pen")
+        if key != "pen":
+            raise ValueError("only the pen tool is supported")
         if not isinstance(self.tool_calibrations, dict):
             self.tool_calibrations = {}
         cur = self.get_tool_calibration(key)
@@ -114,9 +110,8 @@ class PrinterProfile:
         self.tool_calibrations[key] = cur
         return dict(cur)
 
-    def apply_tool_calibration(self, mode: str) -> Dict[str, Any]:
-        key = self.tool_key_for_mode(mode)
-        cur = self.get_tool_calibration(key)
+    def apply_tool_calibration(self) -> Dict[str, Any]:
+        cur = self.get_tool_calibration("pen")
         self.tool_offset_x = float(cur["offset_x"])
         self.tool_offset_y = float(cur["offset_y"])
         self.work_z = float(cur["z"])
@@ -163,31 +158,28 @@ class PrinterProfile:
                 "z_calibrated": True,
                 "calibrated": True,
             }
-            obj.tool_calibrations = {"knife": dict(legacy), "pen": dict(legacy)}
+            obj.tool_calibrations = {"pen": dict(legacy)}
         else:
-            # Fill missing keys from defaults without discarding future-safe
-            # dictionary data that older projects may not contain.
+            # Fill missing keys from defaults. Knife calibrations from Sibir Cut
+            # profiles are dropped: only the pen is supported.
             merged = cls().tool_calibrations
-            if isinstance(obj.tool_calibrations, dict):
-                for key in ("knife", "pen"):
-                    if isinstance(obj.tool_calibrations.get(key), dict):
-                        merged[key].update(obj.tool_calibrations[key])
+            if isinstance(obj.tool_calibrations, dict) and isinstance(obj.tool_calibrations.get("pen"), dict):
+                merged["pen"].update(obj.tool_calibrations["pen"])
             obj.tool_calibrations = merged
         if not had_z_v2:
             # Previous builds stored work_z as an arbitrary pressed working Z.
             # Keep legacy XY information, but force Z re-calibration so an old
-            # pressed Z cannot be mistaken for first-contact / knife working Z.
+            # pressed Z cannot be mistaken for first-contact Z.
             obj.calibrated=False
             obj.z_calibration_version=2
-            for key in ("knife","pen"):
-                cur=obj.get_tool_calibration(key)
-                obj.set_tool_calibration(
-                    key,
-                    offset_x=cur["offset_x"],offset_y=cur["offset_y"],
-                    z=cur["z"],safe_z=cur["safe_z"],
-                    xy_calibrated=cur.get("xy_calibrated",False),
-                    z_calibrated=False,
-                )
+            cur=obj.get_tool_calibration("pen")
+            obj.set_tool_calibration(
+                "pen",
+                offset_x=cur["offset_x"],offset_y=cur["offset_y"],
+                z=cur["z"],safe_z=cur["safe_z"],
+                xy_calibrated=cur.get("xy_calibrated",False),
+                z_calibrated=False,
+            )
 
         # Migrate the legacy pre-Sibir Cut default profile. Older builds parked at
         # X20/Y240 and executed G28 inside the print job. On A1 this is a poor
@@ -265,28 +257,15 @@ class PrinterProfile:
 
 
 @dataclass
-class MaterialProfile:
-    name: str
-    mode: str = "Резка"
-    passes: int = 1
+class PenSettings:
+    """Pen/marker job settings. Drawing Z is derived from calibrated first-contact Z:
+    work = contact - press_depth, safe = contact + lift_height."""
+    name: str = "Маркер"
     work_speed: float = 30.0
     travel_speed: float = 120.0
-    accel: float = 1000.0
-    work_z: float = 0.0
     safe_z: float = 5.0
-    blade_offset: float = 0.25
-    overcut: float = 0.4
-    corner_extra: bool = True
-    mirror_x: bool = False
     air_test_delta_z: float = 3.0
-    drawing_style: str = "Контур + заливка"
-    fill_spacing: float = 1.0
-    fill_angle: float = 45.0
-    fill_crosshatch: bool = False
-    fill_inset: float = 0.2
-    # Drawing Z is derived from calibrated first-contact Z:
-    # work = contact - press_depth, safe = contact + lift_height.
-    drawing_press_depth: float = 0.10
+    drawing_press_depth: float = 0.05
     drawing_lift_height: float = 5.0
 
     def to_dict(self):
@@ -294,21 +273,10 @@ class MaterialProfile:
 
     @classmethod
     def from_dict(cls, d):
+        # Unknown keys (cutting mode, passes, hatch fill from Sibir Cut projects) are ignored.
         data=dict(d or {})
         allowed=set(cls.__dataclass_fields__.keys())
         return cls(**{k:v for k,v in data.items() if k in allowed})
-
-
-DEFAULT_MATERIALS = [
-    MaterialProfile("Обычная бумага", passes=1, work_speed=45, blade_offset=0.20, overcut=0.25),
-    MaterialProfile("Самоклеящаяся бумага", passes=1, work_speed=35, blade_offset=0.25, overcut=0.35),
-    MaterialProfile("Виниловая пленка kiss-cut", passes=1, work_speed=25, blade_offset=0.25, overcut=0.45),
-    MaterialProfile("Винил с прорезанием подложки", passes=2, work_speed=20, blade_offset=0.25, overcut=0.60),
-    MaterialProfile("Тонкий картон", passes=2, work_speed=18, blade_offset=0.30, overcut=0.65),
-    MaterialProfile("Трафаретная пленка", passes=1, work_speed=25, blade_offset=0.25, overcut=0.45),
-    MaterialProfile("Рисование ручкой", mode="Рисование", passes=1, work_speed=40, blade_offset=0.0, overcut=0.0, corner_extra=False, drawing_style="Контур + заливка", fill_spacing=0.8, fill_angle=45.0, fill_crosshatch=False, fill_inset=0.15, drawing_press_depth=0.10, drawing_lift_height=5.0),
-    MaterialProfile("Рисование маркером", mode="Рисование", passes=1, work_speed=30, blade_offset=0.0, overcut=0.0, corner_extra=False, drawing_style="Контур + заливка", fill_spacing=1.8, fill_angle=45.0, fill_crosshatch=True, fill_inset=0.25, drawing_press_depth=0.05, drawing_lift_height=5.0),
-]
 
 
 @dataclass
@@ -335,7 +303,7 @@ class SceneObject:
 class Project:
     version: int = 1
     printer: PrinterProfile = field(default_factory=PrinterProfile)
-    material: MaterialProfile = field(default_factory=lambda: MaterialProfile.from_dict(DEFAULT_MATERIALS[0].to_dict()))
+    pen: PenSettings = field(default_factory=PenSettings)
     objects: List[SceneObject] = field(default_factory=list)
     notes: str = ""
 
@@ -343,7 +311,7 @@ class Project:
         return {
             "version": self.version,
             "printer": self.printer.to_dict(),
-            "material": self.material.to_dict(),
+            "pen": self.pen.to_dict(),
             "objects": [o.to_dict() for o in self.objects],
             "notes": self.notes,
         }
@@ -353,7 +321,8 @@ class Project:
         return cls(
             version=d.get("version", 1),
             printer=PrinterProfile.from_dict(d.get("printer", {})),
-            material=MaterialProfile.from_dict(d.get("material", DEFAULT_MATERIALS[0].to_dict())),
+            # "material" is the Sibir Cut name of the same section.
+            pen=PenSettings.from_dict(d.get("pen", d.get("material", {}))),
             objects=[SceneObject.from_dict(o) for o in d.get("objects", [])],
             notes=d.get("notes", ""),
         )

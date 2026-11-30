@@ -6,8 +6,8 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
 from .lan import BambuLanClient, BambuLanError, load_lan_config, save_lan_config, check_lan_services
-from .discovery import BambuLanScanner, DiscoveredPrinter, discovery_identity_hint
-from .transfer import upload_file, BambuTransferError, UploadCancelled
+from .discovery import BambuLanScanner, discovery_identity_hint
+from .transfer import upload_file, UploadCancelled
 
 
 def upload_path_via_lan(app, path, parent=None, on_done=None):
@@ -50,7 +50,7 @@ def upload_path_via_lan(app, path, parent=None, on_done=None):
             except Exception:pass
             if err is None:
                 ack='подтверждение A1 получено' if result.get('acknowledged') else 'байты переданы; ожидание 226 пропущено для совместимости A1'
-                messagebox.showinfo('Отправка по LAN',f"Файл отправлен на A1.\n\n{result.get('remote_path')}\n{result.get('size_bytes')} байт • {result.get('data_mode','LAN')}\n{ack}\n\nSibir Cut НЕ запускает задание. Запустите файл вручную с экрана принтера.",parent=parent)
+                messagebox.showinfo('Отправка по LAN',f"Файл отправлен на A1.\n\n{result.get('remote_path')}\n{result.get('size_bytes')} байт • {result.get('data_mode','LAN')}\n{ack}\n\nSibir Silk НЕ запускает задание. Запустите файл вручную с экрана принтера.",parent=parent)
                 if on_done:
                     try:on_done(result,None)
                     except Exception:pass
@@ -144,7 +144,6 @@ def open_lan_control(app):
 
     candidate_z={'value':None};connecting={'value':False};homing={'active':False,'started':0.0,'seen_busy':False};homed={'value':False};last_state={'value':'—'}
     scanner={'obj':None,'running':False};discovered={};scan_status=tk.StringVar(value='Поиск ещё не запускался')
-    tool_choice=tk.StringVar(value='Ручка' if app.project.material.mode=='Рисование' else 'Нож')
     offset_step=tk.DoubleVar(value=0.5);ref_x=tk.DoubleVar(value=float(cfg.get('offset_ref_x',128.0)));ref_y=tk.DoubleVar(value=float(cfg.get('offset_ref_y',128.0)))
     offset_ref={'x':None,'y':None};offset_status=tk.StringVar(value='Offset X/Y ещё не откалиброван в этой сессии')
     upload_status=tk.StringVar(value='Файл ещё не отправлялся');upload_state={'busy':False,'cancel':None}
@@ -186,7 +185,7 @@ def open_lan_control(app):
     send_file_btn=ttk.Button(fr,text='Выбрать .gcode и отправить…');send_file_btn.pack(side='left',expand=True,fill='x',padx=(6,0))
     cancel_upload_btn=ttk.Button(fr,text='Отмена передачи',state='disabled');cancel_upload_btn.pack(side='left',padx=(6,0))
     ttk.Label(files_box,textvariable=upload_status).pack(anchor='w',pady=(6,0))
-    ttk.Label(files_box,text='Файл отправляется в корень хранилища A1 по LAN. Sibir Cut только передаёт файл и НИКОГДА не запускает его автоматически — запуск выполняется с экрана принтера.',foreground='#475569',wraplength=760).pack(anchor='w',pady=(3,0))
+    ttk.Label(files_box,text='Файл отправляется в корень хранилища A1 по LAN. Sibir Silk только передаёт файл и НИКОГДА не запускает его автоматически — запуск выполняется с экрана принтера.',foreground='#475569',wraplength=760).pack(anchor='w',pady=(3,0))
 
     stat=ttk.LabelFrame(body,text='Состояние и координаты',padding=10);stat.pack(fill='x',pady=(10,0))
     ttk.Label(stat,textvariable=printer_status,style='Title.TLabel').pack(anchor='w')
@@ -194,7 +193,7 @@ def open_lan_control(app):
     ttk.Label(stat,textvariable=home_status).pack(anchor='w',pady=(3,0))
     ttk.Label(stat,textvariable=pos_status,font=('Segoe UI',15,'bold')).pack(anchor='w',pady=(8,0))
     ttk.Label(stat,textvariable=pos_source,foreground='#475569').pack(anchor='w',pady=(2,0))
-    ttk.Label(stat,text='Если прошивка сама присылает XYZ — показываем их. Иначе Sibir Cut ведёт координаты после известного абсолютного перемещения и всех команд, отправленных из этой панели.',foreground='#475569',wraplength=760).pack(anchor='w',pady=(6,0))
+    ttk.Label(stat,text='Если прошивка сама присылает XYZ — показываем их. Иначе программа ведёт координаты после известного абсолютного перемещения и всех команд, отправленных из этой панели.',foreground='#475569',wraplength=760).pack(anchor='w',pady=(6,0))
 
     home=ttk.LabelFrame(body,text='Home с компьютера — как в OrcaSlicer',padding=10);home.pack(fill='x',pady=(10,0))
     ttk.Checkbutton(home,text='UMTS СНЯТ — можно выполнять Home',variable=umts_removed).pack(anchor='w')
@@ -217,14 +216,12 @@ def open_lan_control(app):
             btn=ttk.Button(grid,text=f'{val:+.0f} мм')
             btn.grid(row=row,column=col,sticky='ew',padx=2,pady=2);axis_buttons.append((btn,ax,val))
 
-    offset_box=ttk.LabelFrame(body,text='Калибровка Offset X/Y — где нож/ручка относительно сопла',padding=10);offset_box.pack(fill='x',pady=(10,0))
+    offset_box=ttk.LabelFrame(body,text='Калибровка Offset X/Y — где перо относительно сопла',padding=10);offset_box.pack(fill='x',pady=(10,0))
     topoff=ttk.Frame(offset_box);topoff.pack(fill='x')
-    ttk.Label(topoff,text='Калибруем:').pack(side='left')
-    ttk.Combobox(topoff,textvariable=tool_choice,values=['Нож','Ручка'],state='readonly',width=12).pack(side='left',padx=(6,16))
     ttk.Label(topoff,text='Опорная точка сопла X').pack(side='left');ttk.Entry(topoff,textvariable=ref_x,width=8).pack(side='left',padx=4)
     ttk.Label(topoff,text='Y').pack(side='left');ttk.Entry(topoff,textvariable=ref_y,width=8).pack(side='left',padx=4)
     ref_btn=ttk.Button(offset_box,text='1. Поставить СОПЛО в опорную точку');ref_btn.pack(fill='x',pady=(8,4))
-    ttk.Label(offset_box,text='После перемещения отметьте точку прямо под соплом на бумаге/малярной ленте. Затем установите UMTS и, не меняя метку, подведите к ней кончик выбранного инструмента.',wraplength=750).pack(anchor='w',pady=(2,6))
+    ttk.Label(offset_box,text='После перемещения отметьте точку прямо под соплом на бумаге/малярной ленте. Затем установите UMTS и, не меняя метку, подведите к ней кончик пера.',wraplength=750).pack(anchor='w',pady=(2,6))
     fine=ttk.Frame(offset_box);fine.pack(fill='x')
     ttk.Label(fine,text='Шаг XY, мм').pack(side='left')
     ttk.Combobox(fine,textvariable=offset_step,values=[0.05,0.10,0.20,0.50,1.00],state='readonly',width=8).pack(side='left',padx=6)
@@ -234,7 +231,7 @@ def open_lan_control(app):
     calc_offset_btn=ttk.Button(offset_box,text='2. Кончик на метке — рассчитать и сохранить Offset X/Y');calc_offset_btn.pack(fill='x',pady=(8,4))
     ttk.Label(offset_box,textvariable=offset_status).pack(anchor='w')
 
-    calib=ttk.LabelFrame(body,text='Точная настройка Z ножа / ручки на тестовом участке',padding=10);calib.pack(fill='x',pady=(10,0))
+    calib=ttk.LabelFrame(body,text='Точная настройка Z пера на тестовом участке',padding=10);calib.pack(fill='x',pady=(10,0))
     pos=ttk.Frame(calib);pos.pack(fill='x',pady=(0,8))
     ttk.Label(pos,text='Точка КОНЧИКА инструмента X, мм').grid(row=0,column=0,sticky='w');ttk.Entry(pos,textvariable=test_x,width=9).grid(row=0,column=1,padx=(6,16))
     ttk.Label(pos,text='Y, мм').grid(row=0,column=2,sticky='w');ttk.Entry(pos,textvariable=test_y,width=9).grid(row=0,column=3,padx=6)
@@ -253,9 +250,8 @@ def open_lan_control(app):
     line_btn=ttk.Button(test,text='Сделать тестовую линию 10 мм');line_btn.pack(fill='x',pady=(6,0))
 
     save=ttk.LabelFrame(calib,text='Сохранить настройку',padding=8);save.pack(fill='x',pady=(8,0))
-    save_contact_btn=ttk.Button(save,text='Ручка: сохранить Z теста как ПЕРВОЕ касание');save_contact_btn.pack(fill='x',pady=2)
-    save_press_btn=ttk.Button(save,text='Ручка: сохранить текущий прижим относительно первого касания');save_press_btn.pack(fill='x',pady=2)
-    save_knife_btn=ttk.Button(save,text='Нож: сохранить Z теста как рабочую глубину');save_knife_btn.pack(fill='x',pady=2)
+    save_contact_btn=ttk.Button(save,text='Сохранить Z теста как ПЕРВОЕ касание');save_contact_btn.pack(fill='x',pady=2)
+    save_press_btn=ttk.Button(save,text='Сохранить текущий прижим относительно первого касания');save_press_btn.pack(fill='x',pady=2)
 
     def client():return getattr(app,'_lan_client',None)
     def fmt(v):
@@ -277,9 +273,9 @@ def open_lan_control(app):
         save_lan_config(data)
         cfg.clear();cfg.update(data)
     def selected_tool_key():
-        return 'pen' if tool_choice.get()=='Ручка' else 'knife'
+        return 'pen'
     def selected_tool_name():
-        return 'ручка' if selected_tool_key()=='pen' else 'нож'
+        return 'перо'
     def persist_tool_calibration(key):
         sn=serial.get().strip()
         if not sn:return
@@ -292,10 +288,9 @@ def open_lan_control(app):
         store=cfg.get('tool_calibrations',{}) if isinstance(cfg.get('tool_calibrations',{}),dict) else {}
         per=store.get(sn,{}) if isinstance(store.get(sn,{}),dict) else {}
         changed=False
-        for key in ('knife','pen'):
-            raw=per.get(key)
-            if isinstance(raw,dict):
-                app.project.printer.tool_calibrations[key]=dict(raw);changed=True
+        raw=per.get('pen')
+        if isinstance(raw,dict):
+            app.project.printer.tool_calibrations['pen']=dict(raw);changed=True
         if changed:
             app.apply_active_tool_calibration();app.refresh_all()
     def update_offset_status():
@@ -311,7 +306,7 @@ def open_lan_control(app):
             rx=float(ref_x.get());ry=float(ref_y.get());p=app.project.printer
             if not (0.0<=rx<=p.bed_width and 0.0<=ry<=p.bed_height):
                 raise BambuLanError('Опорная точка должна находиться внутри стола')
-            safe=max(float(p.safe_z),float(app.project.material.safe_z),5.0)
+            safe=max(float(p.safe_z),float(app.project.pen.safe_z),5.0)
             c.move_absolute(x=rx,y=ry,z=safe,feed=1500)
             offset_ref['x']=rx;offset_ref['y']=ry
             offset_status.set(f'Опорная точка сопла X={rx:.3f}, Y={ry:.3f}. Отметьте её, установите {selected_tool_name()} и совместите кончик с этой же меткой.')
@@ -352,10 +347,9 @@ def open_lan_control(app):
             key=selected_tool_key();app.checkpoint()
             app.project.printer.set_tool_calibration(key,offset_x=ox,offset_y=oy,xy_calibrated=True)
             persist_tool_calibration(key)
-            if app.project.printer.tool_key_for_mode(app.project.material.mode)==key:
-                app.apply_active_tool_calibration()
+            app.apply_active_tool_calibration()
             app.refresh_all();update_offset_status()
-            messagebox.showinfo('Калибровка Offset',f'{selected_tool_name().capitalize()} сохранён.\nOffset X={ox:.3f} мм\nOffset Y={oy:.3f} мм\n\nSibir Cut будет применять это смещение автоматически.',parent=w)
+            messagebox.showinfo('Калибровка Offset',f'{selected_tool_name().capitalize()} сохранён.\nOffset X={ox:.3f} мм\nOffset Y={oy:.3f} мм\n\nSibir Silk будет применять это смещение автоматически.',parent=w)
         except Exception as exc:messagebox.showerror('Калибровка Offset',str(exc),parent=w)
     def reset_position():
         c=client()
@@ -368,7 +362,7 @@ def open_lan_control(app):
         if not (l0<=tx<=r0 and b0<=ty<=t0 and l0<=tx+line_len<=r0):
             raise BambuLanError(f'Тестовый участок инструмента должен быть внутри безопасной зоны X {l0:.1f}…{r0:.1f}, Y {b0:.1f}…{t0:.1f} мм.')
         cur=app.project.printer.get_tool_calibration(selected_tool_key())
-        if not cur.get('xy_calibrated'):raise BambuLanError(f'Сначала откалибруйте Offset X/Y для инструмента «{selected_tool_name()}».')
+        if not cur.get('xy_calibrated'):raise BambuLanError('Сначала откалибруйте Offset X/Y пера.')
         nx=tx-float(cur['offset_x']);ny=ty-float(cur['offset_y']);nx2=tx+line_len-float(cur['offset_x'])
         if not (0<=nx<=app.project.printer.bed_width and 0<=nx2<=app.project.printer.bed_width and 0<=ny<=app.project.printer.bed_height):
             raise BambuLanError('С учётом Offset X/Y сопло вышло бы за физические границы стола.')
@@ -407,7 +401,7 @@ def open_lan_control(app):
         except Exception as exc:messagebox.showerror('Ось '+ax,str(exc),parent=w)
     def do_sync():
         try:
-            c=ready(require_home=True);nx,ny,_=tool_point();cur=app.project.printer.get_tool_calibration(selected_tool_key());safe=max(float(cur['safe_z']),float(app.project.material.safe_z),5.0)
+            c=ready(require_home=True);nx,ny,_=tool_point();cur=app.project.printer.get_tool_calibration(selected_tool_key());safe=max(float(cur['safe_z']),float(app.project.pen.safe_z),5.0)
             if not (app.project.printer.min_z<=safe<=app.project.printer.max_z):raise BambuLanError('Безопасная Z профиля вне допустимого диапазона')
             c.send_gcode(f'M104 S0\nM140 S0\nG90\nG1 Z{safe:.3f} F600\nM400\nG1 X{nx:.3f} Y{ny:.3f} F3000\nM400')
             c.set_known_position(x=nx,y=ny,z=safe,source='command');set_candidate(safe);save_cfg()
@@ -422,50 +416,33 @@ def open_lan_control(app):
         try:
             c=ready(require_home=True,require_pos=True);z=candidate_z['value']
             if z is None:raise BambuLanError('Сначала выберите Z теста')
-            nx,ny,nx2=tool_point(10.0);cur=app.project.printer.get_tool_calibration(selected_tool_key());safe=max(float(cur['safe_z']),float(app.project.material.safe_z),float(z)+1.0);safe=min(safe,app.project.printer.max_z)
+            nx,ny,nx2=tool_point(10.0);cur=app.project.printer.get_tool_calibration(selected_tool_key());safe=max(float(cur['safe_z']),float(app.project.pen.safe_z),float(z)+1.0);safe=min(safe,app.project.printer.max_z)
             c.send_gcode(f'G90\nG1 Z{safe:.3f} F600\nM400\nG1 X{nx:.3f} Y{ny:.3f} F2400\nM400\nG1 Z{float(z):.3f} F120\nM400\nG1 X{nx2:.3f} Y{ny:.3f} F300\nM400\nG1 Z{safe:.3f} F600\nM400')
             c.set_known_position(x=nx2,y=ny,z=safe,source='command');save_cfg()
         except Exception as exc:messagebox.showerror('Тестовая линия',str(exc),parent=w)
     def save_contact():
         try:
-            if selected_tool_key()!='pen':raise BambuLanError('В поле «Калибруем» выберите «Ручка».')
             z=candidate_z['value']
             if z is None:raise BambuLanError('Z теста ещё не выбрана')
             app.checkpoint();cur=app.project.printer.get_tool_calibration('pen')
             app.project.printer.set_tool_calibration('pen',z=float(z),safe_z=max(float(cur['safe_z']),float(z)+1.0),z_calibrated=True)
             persist_tool_calibration('pen')
-            if app.project.material.mode=='Рисование':
-                app.apply_active_tool_calibration();app.project.material.work_z=float(z)
+            app.apply_active_tool_calibration()
             app.refresh_all();update_offset_status()
-            ready_text='Профиль ручки полностью готов.' if app.project.printer.get_tool_calibration('pen').get('calibrated') else 'Z сохранена; для полного профиля ещё нужен Offset X/Y.'
-            messagebox.showinfo('Калибровка ручки',f'Первое касание сохранено: Z={float(z):.3f} мм.\n{ready_text}',parent=w)
-        except Exception as exc:messagebox.showerror('Калибровка ручки',str(exc),parent=w)
+            ready_text='Профиль пера полностью готов.' if app.project.printer.get_tool_calibration('pen').get('calibrated') else 'Z сохранена; для полного профиля ещё нужен Offset X/Y.'
+            messagebox.showinfo('Калибровка пера',f'Первое касание сохранено: Z={float(z):.3f} мм.\n{ready_text}',parent=w)
+        except Exception as exc:messagebox.showerror('Калибровка пера',str(exc),parent=w)
     def save_press():
         try:
-            if selected_tool_key()!='pen':raise BambuLanError('В поле «Калибруем» выберите «Ручка».')
             z=candidate_z['value']
             if z is None:raise BambuLanError('Z теста ещё не выбрана')
             pen=app.project.printer.get_tool_calibration('pen')
-            if not pen.get('z_calibrated'):raise BambuLanError('Сначала сохраните Z первого касания ручки.')
+            if not pen.get('z_calibrated'):raise BambuLanError('Сначала сохраните Z первого касания пера.')
             contact=float(pen['z']);press=contact-float(z)
             if not (0.0<=press<=0.5):raise BambuLanError(f'Получился прижим {press:.3f} мм. Допустимый диапазон 0…0,5 мм.')
-            app.checkpoint();app.project.material.drawing_press_depth=press;app.refresh_all()
-            messagebox.showinfo('Прижим ручки',f'Сохранён прижим {press:.3f} мм для текущего задания/материала.',parent=w)
-        except Exception as exc:messagebox.showerror('Прижим ручки',str(exc),parent=w)
-    def save_knife():
-        try:
-            if selected_tool_key()!='knife':raise BambuLanError('В поле «Калибруем» выберите «Нож».')
-            z=candidate_z['value']
-            if z is None:raise BambuLanError('Z теста ещё не выбрана')
-            app.checkpoint();cur=app.project.printer.get_tool_calibration('knife')
-            app.project.printer.set_tool_calibration('knife',z=float(z),safe_z=max(float(cur['safe_z']),float(z)+1.0),z_calibrated=True)
-            persist_tool_calibration('knife')
-            if app.project.material.mode!='Рисование':
-                app.apply_active_tool_calibration();app.project.material.work_z=float(z)
-            app.refresh_all();update_offset_status()
-            ready_text='Профиль ножа полностью готов.' if app.project.printer.get_tool_calibration('knife').get('calibrated') else 'Z сохранена; для полного профиля ещё нужен Offset X/Y.'
-            messagebox.showinfo('Глубина ножа',f'Сохранена рабочая Z={float(z):.3f} мм.\n{ready_text}',parent=w)
-        except Exception as exc:messagebox.showerror('Глубина ножа',str(exc),parent=w)
+            app.checkpoint();app.project.pen.drawing_press_depth=press;app.refresh_all()
+            messagebox.showinfo('Прижим пера',f'Сохранён прижим {press:.3f} мм в параметрах пера.',parent=w)
+        except Exception as exc:messagebox.showerror('Прижим пера',str(exc),parent=w)
     def _printer_key(p):
         return str(p.serial or p.ip)
     def _source_name(source):
@@ -616,7 +593,7 @@ def open_lan_control(app):
         for key in ('x','y','z'):
             v=ps.get(key);parts.append(f'{key.upper()}: {float(v):.3f}' if isinstance(v,(int,float)) else f'{key.upper()}: —')
         pos_status.set('   '.join(parts)+' мм')
-        source={'printer':'принтер','command':'абсолютная команда Sibir Cut','tracked':'отслежено после команд','unknown':'—'}.get(str(ps.get('source')),'—')
+        source={'printer':'принтер','command':'абсолютная команда программы','tracked':'отслежено после команд','unknown':'—'}.get(str(ps.get('source')),'—')
         pos_source.set('Источник позиции: '+source)
     def poll():
         try:
@@ -656,9 +633,6 @@ def open_lan_control(app):
     ref_btn.config(command=set_offset_reference);calc_offset_btn.config(command=calculate_offset)
     for btn,ax,sgn in xy_buttons:btn.config(command=lambda a=ax,s=sgn:jog_offset_xy(a,s))
     sync_btn.config(command=do_sync);lower_btn.config(command=lambda:fine_z(-abs(float(fine_step.get()))));raise_btn.config(command=lambda:fine_z(abs(float(fine_step.get()))));line_btn.config(command=test_line)
-    save_contact_btn.config(command=save_contact);save_press_btn.config(command=save_press);save_knife_btn.config(command=save_knife)
-    def tool_changed(*_):
-        candidate_z['value']=None;candidate_status.set('Z теста: —');update_offset_status()
-    tool_choice.trace_add('write',tool_changed)
+    save_contact_btn.config(command=save_contact);save_press_btn.config(command=save_press)
     load_saved_tool_calibrations();update_offset_status()
     w.protocol('WM_DELETE_WINDOW',closed);poll();w.after(350,scan_network)

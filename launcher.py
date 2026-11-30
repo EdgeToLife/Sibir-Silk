@@ -14,7 +14,7 @@ def main() -> int:
             import traceback, tempfile
             from pathlib import Path
             tb=traceback.format_exc()
-            try:(Path(tempfile.gettempdir())/'sibir-cut-ui-selftest-error.txt').write_text(tb,encoding='utf-8')
+            try:(Path(tempfile.gettempdir())/'sibir-silk-ui-selftest-error.txt').write_text(tb,encoding='utf-8')
             except Exception:pass
             return 3
     from sibir_cut.app import main as gui_main

@@ -2,17 +2,16 @@ from __future__ import annotations
 import math, re
 from dataclasses import dataclass
 from typing import List
-from .models import Path, PrinterProfile, MaterialProfile
-from .geometry import path_length, bbox
+from .models import Path, PrinterProfile, PenSettings
+from .geometry import bbox
 
 @dataclass
 class JobStats:
-    cut_length_mm: float
+    draw_length_mm: float
     travel_length_mm: float
     estimated_seconds: float
     bounds: tuple
     path_count: int
-    passes: int
 
 class GCodeError(ValueError): pass
 
@@ -39,7 +38,7 @@ def analyze_path_bounds(paths: List[Path], printer: PrinterProfile):
             'outside_physical': False,
         }
     gb=bbox(paths)
-    # Geometry represents the path that the knife/pen tip must follow.
+    # Geometry represents the path that the pen tip must follow.
     tb=gb
     nb=(
         gb[0]-printer.tool_offset_x,
@@ -68,77 +67,67 @@ def _bounds_error_message(info, printer):
     if info['outside_physical']:
         return (
             "Траектория инструмента или сопла выходит за физические границы стола. "
-            f"Кончики ножа/ручки: X {x0:.2f}…{x1:.2f}, Y {y0:.2f}…{y1:.2f} мм; "
+            f"Кончик пера: X {x0:.2f}…{x1:.2f}, Y {y0:.2f}…{y1:.2f} мм; "
             f"сопло после компенсации Offset: X {nx0:.2f}…{nx1:.2f}, Y {ny0:.2f}…{ny1:.2f} мм; "
             f"стол: X 0…{printer.bed_width:.2f}, Y 0…{printer.bed_height:.2f} мм."
         )
     if info['outside_safe']:
         return (
             "Траектория кончика инструмента выходит за настроенную безопасную область. "
-            f"Кончики ножа/ручки: X {x0:.2f}…{x1:.2f}, Y {y0:.2f}…{y1:.2f} мм; "
+            f"Кончик пера: X {x0:.2f}…{x1:.2f}, Y {y0:.2f}…{y1:.2f} мм; "
             f"безопасная зона: X {l:.2f}…{r:.2f}, Y {b:.2f}…{t:.2f} мм."
         )
     return ""
 
-def generate_gcode(paths: List[Path], printer: PrinterProfile, material: MaterialProfile, air_test=False):
+def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings, air_test=False):
     if not printer.calibrated:
         raise GCodeError("Профиль принтера не откалиброван. Экспорт заблокирован.")
     bound_info=analyze_path_bounds(paths,printer)
     if bound_info['outside_physical'] or bound_info['outside_safe']:
         raise GCodeError(_bounds_error_message(bound_info,printer))
-    if material.mode=='Рисование':
-        contact_z=float(printer.work_z)
-        press=float(getattr(material,'drawing_press_depth',0.10))
-        lift=float(getattr(material,'drawing_lift_height',5.0))
-        if not (0.0 <= press <= 0.5):
-            raise GCodeError(f"Прижим ручки {press:.3f} мм вне безопасного диапазона 0…0.5 мм.")
-        if lift < 3.0:
-            raise GCodeError(f"Подъём ручки {lift:.3f} мм слишком мал. Для рисования требуется минимум 3 мм.")
-        work_z=contact_z-press
-        safe_z=max(float(printer.safe_z),float(material.safe_z),contact_z+lift)
-    else:
-        work_z = material.work_z if material.work_z != 0 else printer.work_z
-        safe_z = max(material.safe_z, printer.safe_z)
+    contact_z=float(printer.work_z)
+    press=float(pen.drawing_press_depth)
+    lift=float(pen.drawing_lift_height)
+    if not (0.0 <= press <= 0.5):
+        raise GCodeError(f"Прижим пера {press:.3f} мм вне безопасного диапазона 0…0.5 мм.")
+    if lift < 3.0:
+        raise GCodeError(f"Подъём пера {lift:.3f} мм слишком мал. Требуется минимум 3 мм.")
+    work_z=contact_z-press
+    safe_z=max(float(printer.safe_z),float(pen.safe_z),contact_z+lift)
     if work_z < printer.min_z-1e-6 or safe_z > printer.max_z+1e-6:
         raise GCodeError(f"Расчёт Z вне диапазона принтера: рабочая Z={work_z:.3f}, безопасная Z={safe_z:.3f}.")
-    if air_test: work_z = min(printer.max_z, safe_z + max(1.0, material.air_test_delta_z))
-    work_speed=min(material.work_speed,printer.max_work_speed)*60
-    travel_speed=min(material.travel_speed,printer.max_travel_speed)*60
+    if air_test: work_z = min(printer.max_z, safe_z + max(1.0, pen.air_test_delta_z))
+    work_speed=min(pen.work_speed,printer.max_work_speed)*60
+    travel_speed=min(pen.travel_speed,printer.max_travel_speed)*60
     lines=[]
     lines.extend(printer.start_template.format(safe_z=safe_z,park_x=printer.park_x,park_y=printer.park_y,install_wait_seconds=printer.install_wait_seconds,remove_wait_seconds=printer.remove_wait_seconds).splitlines())
-    lines.append(f"; MODE: {'AIR TEST' if air_test else material.mode}")
-    lines.append(f"; MATERIAL: {material.name}")
-    if material.mode=='Рисование':
-        lines.append(f"; PEN CONTACT Z: {_fmt(printer.work_z)}")
-        lines.append(f"; PEN PRESS DEPTH: {_fmt(getattr(material,'drawing_press_depth',0.10))} mm")
-        lines.append(f"; PEN LIFT HEIGHT: {_fmt(getattr(material,'drawing_lift_height',5.0))} mm")
-    cut_len=0; travel_len=0; cur=(printer.park_x,printer.park_y)
-    for pass_no in range(material.passes):
-        lines.append(f"; PASS {pass_no+1}/{material.passes}")
-        for pi,path in enumerate(paths,1):
-            if len(path)<2:continue
-            x0,y0=nozzle_xy_for_tool_xy(path[0][0],path[0][1],printer)
-            lines.append(f"G1 Z{_fmt(safe_z)} F600 ; tool up")
-            if material.mode=='Рисование':
-                lines.append("M400 ; wait until pen is fully lifted before XY travel")
-            lines.append(f"G1 X{_fmt(x0)} Y{_fmt(y0)} F{_fmt(travel_speed)} ; travel path {pi}")
-            travel_len+=math.hypot(x0-cur[0],y0-cur[1]);cur=(x0,y0)
-            lines.append(f"G1 Z{_fmt(work_z)} F300 ; tool down")
-            if material.mode=='Рисование':
-                lines.append("M400 ; wait until pen reaches drawing Z")
-            for x,y in path[1:]:
-                x,y=nozzle_xy_for_tool_xy(x,y,printer)
-                lines.append(f"G1 X{_fmt(x)} Y{_fmt(y)} F{_fmt(work_speed)}")
-                cut_len+=math.hypot(x-cur[0],y-cur[1]);cur=(x,y)
-            lines.append(f"G1 Z{_fmt(safe_z)} F600 ; tool up")
-            if material.mode=='Рисование':
-                lines.append("M400 ; pen fully clear before next move")
+    lines.append(f"; MODE: {'AIR TEST' if air_test else 'PEN'}")
+    lines.append(f"; PEN: {pen.name}")
+    lines.append(f"; PEN CONTACT Z: {_fmt(printer.work_z)}")
+    lines.append(f"; PEN PRESS DEPTH: {_fmt(pen.drawing_press_depth)} mm")
+    lines.append(f"; PEN LIFT HEIGHT: {_fmt(pen.drawing_lift_height)} mm")
+    draw_len=0; travel_len=0; cur=(printer.park_x,printer.park_y)
+    for pi,path in enumerate(paths,1):
+        if len(path)<2:continue
+        x0,y0=nozzle_xy_for_tool_xy(path[0][0],path[0][1],printer)
+        lines.append(f"G1 Z{_fmt(safe_z)} F600 ; tool up")
+        lines.append("M400 ; wait until pen is fully lifted before XY travel")
+        lines.append(f"G1 X{_fmt(x0)} Y{_fmt(y0)} F{_fmt(travel_speed)} ; travel path {pi}")
+        travel_len+=math.hypot(x0-cur[0],y0-cur[1]);cur=(x0,y0)
+        lines.append(f"G1 Z{_fmt(work_z)} F300 ; tool down")
+        lines.append("M400 ; wait until pen reaches drawing Z")
+        for x,y in path[1:]:
+            x,y=nozzle_xy_for_tool_xy(x,y,printer)
+            lines.append(f"G1 X{_fmt(x)} Y{_fmt(y)} F{_fmt(work_speed)}")
+            draw_len+=math.hypot(x-cur[0],y-cur[1]);cur=(x,y)
+        lines.append(f"G1 Z{_fmt(safe_z)} F600 ; tool up")
+        lines.append("M400 ; pen fully clear before next move")
     lines.extend(printer.end_template.format(safe_z=safe_z,park_x=printer.park_x,park_y=printer.park_y,install_wait_seconds=printer.install_wait_seconds,remove_wait_seconds=printer.remove_wait_seconds).splitlines())
     gcode='\n'.join(lines)+'\n'
     validate_gcode(gcode, printer, require_pause=True)
-    est=(cut_len/max(0.1,work_speed/60))+(travel_len/max(0.1,travel_speed/60))+len(paths)*material.passes*0.6+4
+    est=(draw_len/max(0.1,work_speed/60))+(travel_len/max(0.1,travel_speed/60))+len(paths)*0.6+4
     b=bound_info['tool_bounds']
-    return gcode, JobStats(cut_len,travel_len,est,b,len(paths),material.passes)
+    return gcode, JobStats(draw_len,travel_len,est,b,len(paths))
 
 def validate_gcode(gcode: str, printer: PrinterProfile, require_pause=True):
     errors=[]; absolute=True; pos={'X':0.0,'Y':0.0,'Z':0.0}; module_installed=False; service_wait_count=0
