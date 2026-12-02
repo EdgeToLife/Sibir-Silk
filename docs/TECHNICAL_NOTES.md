@@ -5,7 +5,7 @@
 ## Архитектура
 
 - `models.py` — профиль A1/UMTS, калибровка пера, параметры пера (`PenSettings`), объекты и формат проекта. Проекты Sibir Cut (`material`, калибровка ножа) загружаются: нож отбрасывается.
-- `geometry.py` — SVG import, affine transforms, simplification and ordering.
+- `geometry.py` — SVG import (ось Y переворачивается: в SVG она направлена вниз, на столе A1 — от зрителя), affine transforms, simplification and ordering.
 - `pipeline.py` — конвейер подготовки траекторий: только контуры, без заливки.
 - `gcode.py` — generator, statistics and second-pass safety validator.
 - `pack3mf.py` — packaging and structural inspection of `.gcode.3mf`.
