@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import math
 import re
 import sys
@@ -20,6 +21,7 @@ from .board_preview import preview_svg, report_text
 from .excellon import Hole
 from .gcode import GCodeError
 from .models import PenSettings, PrinterProfile
+from .shapes import Circle
 from .silk_check import find_conflicts
 
 
@@ -57,7 +59,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--demo", metavar="ZIP", help="записать искусственную тестовую плату в ZIP и выйти")
     p.add_argument("--side", choices=["top", "bottom", "both"], default="both", help="какую сторону проверять (по умолчанию обе)")
     p.add_argument("--pen", type=float, default=0.8, help="ширина линии маркера, мм (0.8)")
-    p.add_argument("--clearance", type=float, default=0.4, help="запас от края линии до площадки, мм (0.4)")
+    p.add_argument("--clearance", type=float, default=None,
+                   help="запас от края линии до площадки, мм (0.4; с --bare 0.2)")
+    p.add_argument("--bare", action="store_true",
+                   help="рисуем по стороне без меди: мешают только отверстия, окна маски не учитываются")
     p.add_argument("--out", default=None, help="папка для результатов (по умолчанию рядом с архивом)")
     p.add_argument("--holes", default=None, help="реперные отверстия вручную, координаты Gerber: \"X,Y;X,Y\"")
     p.add_argument("--at", type=float, nargs=2, metavar=("X", "Y"), help="где на столе левый нижний угол платы, мм")
@@ -127,11 +132,15 @@ def main(argv: Optional[List[str]] = None) -> int:
                                      xy_calibrated=True, z_calibrated=True)
         printer.apply_tool_calibration()
 
+    if args.clearance is None:
+        args.clearance = 0.2 if args.bare else 0.4
     sides = ["top", "bottom"] if args.side == "both" else [args.side]
     report_parts: List[str] = []
     code = 0
     for side in sides:
         view = board.side(side)
+        if args.bare:
+            view = dataclasses.replace(view, pads=[Circle(h.x, h.y, h.diameter / 2.0) for h in view.holes])
         if not view.silk_strokes and not view.silk_regions and not view.silk_dots:
             msg = f"=== {'ВЕРХ' if side == 'top' else 'НИЗ'} ===\nШелкографии на этой стороне нет.\n"
             print(msg.strip())
@@ -156,6 +165,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         svg_path = out_dir / f"{stem}_{side}_preview.svg"
         svg_path.write_text(preview_svg(view, args.pen, conflicts, jobs, paths), encoding="utf-8")
         text = report_text(view, args.pen, conflicts, jobs, speed=args.speed)
+        if args.bare:
+            text = "Режим --bare: сторона без меди, вместо окон маски проверяются только отверстия.\n" + text
         report_parts.append(text)
         print(text.rstrip())
         print(f"Превью: {svg_path}")
