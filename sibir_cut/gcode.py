@@ -1,9 +1,9 @@
 from __future__ import annotations
 import math, re
 from dataclasses import dataclass
-from typing import List
+from typing import List, Optional, Sequence
 from .models import Path, PrinterProfile, PenSettings
-from .geometry import bbox
+from .geometry import bbox, path_length
 
 @dataclass
 class JobStats:
@@ -79,19 +79,34 @@ def _bounds_error_message(info, printer):
         )
     return ""
 
-def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings, air_test=False):
+def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings, air_test=False, *,
+                  contact_z: Optional[float] = None, prime_paths: Sequence[Path] = (),
+                  reprime_paths: Sequence[Path] = (), title: str = ""):
+    """Pen G-code for the A1.
+
+    contact_z overrides the calibrated first-contact Z (e.g. board surface instead of paper).
+    prime_paths are drawn first, in the given order. After every pen.reprime_every_mm of drawing
+    the next path from reprime_paths is drawn (cycling through the list).
+    """
     if not printer.calibrated:
         raise GCodeError("Профиль принтера не откалиброван. Экспорт заблокирован.")
-    bound_info=analyze_path_bounds(paths,printer)
+    prime_paths=[p for p in prime_paths if len(p)>=2]
+    reprime_paths=[p for p in reprime_paths if len(p)>=2]
+    reprime_every=float(getattr(pen,'reprime_every_mm',0.0) or 0.0)
+    all_paths=list(paths)+prime_paths+(reprime_paths if reprime_every>0 else [])
+    bound_info=analyze_path_bounds(all_paths,printer)
     if bound_info['outside_physical'] or bound_info['outside_safe']:
         raise GCodeError(_bounds_error_message(bound_info,printer))
-    contact_z=float(printer.work_z)
+    contact_z=float(printer.work_z if contact_z is None else contact_z)
     press=float(pen.drawing_press_depth)
     lift=float(pen.drawing_lift_height)
+    dwell=int(getattr(pen,'dwell_ms',0) or 0)
     if not (0.0 <= press <= 0.5):
         raise GCodeError(f"Прижим пера {press:.3f} мм вне безопасного диапазона 0…0.5 мм.")
     if lift < 3.0:
         raise GCodeError(f"Подъём пера {lift:.3f} мм слишком мал. Требуется минимум 3 мм.")
+    if not (0 <= dwell <= 2000):
+        raise GCodeError(f"Пауза после опускания пера {dwell} мс вне диапазона 0…2000 мс.")
     work_z=contact_z-press
     safe_z=max(float(printer.safe_z),float(pen.safe_z),contact_z+lift)
     if work_z < printer.min_z-1e-6 or safe_z > printer.max_z+1e-6:
@@ -102,20 +117,35 @@ def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings,
     lines=[]
     lines.extend(printer.start_template.format(safe_z=safe_z,park_x=printer.park_x,park_y=printer.park_y,install_wait_seconds=printer.install_wait_seconds,remove_wait_seconds=printer.remove_wait_seconds).splitlines())
     lines.append(f"; MODE: {'AIR TEST' if air_test else 'PEN'}")
+    if title:
+        lines.append(f"; JOB: {title}")
     lines.append(f"; PEN: {pen.name}")
-    lines.append(f"; PEN CONTACT Z: {_fmt(printer.work_z)}")
+    lines.append(f"; PEN CONTACT Z: {_fmt(contact_z)}")
     lines.append(f"; PEN PRESS DEPTH: {_fmt(pen.drawing_press_depth)} mm")
     lines.append(f"; PEN LIFT HEIGHT: {_fmt(pen.drawing_lift_height)} mm")
+    if dwell:
+        lines.append(f"; PEN DOWN DWELL: {dwell} ms")
+    sequence=[('prime',p) for p in prime_paths]
+    since_prime=0.0;next_reprime=0
+    for p in paths:
+        if len(p)<2:continue
+        if reprime_every>0 and reprime_paths and since_prime>=reprime_every:
+            sequence.append(('reprime',reprime_paths[next_reprime%len(reprime_paths)]))
+            next_reprime+=1;since_prime=0.0
+        sequence.append(('draw',p))
+        since_prime+=path_length(p)
     draw_len=0; travel_len=0; cur=(printer.park_x,printer.park_y)
-    for pi,path in enumerate(paths,1):
-        if len(path)<2:continue
+    for pi,(kind,path) in enumerate(sequence,1):
         x0,y0=nozzle_xy_for_tool_xy(path[0][0],path[0][1],printer)
         lines.append(f"G1 Z{_fmt(safe_z)} F600 ; tool up")
         lines.append("M400 ; wait until pen is fully lifted before XY travel")
-        lines.append(f"G1 X{_fmt(x0)} Y{_fmt(y0)} F{_fmt(travel_speed)} ; travel path {pi}")
+        label=f"travel path {pi}" if kind=='draw' else f"travel path {pi} ({kind})"
+        lines.append(f"G1 X{_fmt(x0)} Y{_fmt(y0)} F{_fmt(travel_speed)} ; {label}")
         travel_len+=math.hypot(x0-cur[0],y0-cur[1]);cur=(x0,y0)
         lines.append(f"G1 Z{_fmt(work_z)} F300 ; tool down")
         lines.append("M400 ; wait until pen reaches drawing Z")
+        if dwell:
+            lines.append(f"G4 P{dwell} ; let the ink flow")
         for x,y in path[1:]:
             x,y=nozzle_xy_for_tool_xy(x,y,printer)
             lines.append(f"G1 X{_fmt(x)} Y{_fmt(y)} F{_fmt(work_speed)}")
@@ -125,9 +155,9 @@ def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings,
     lines.extend(printer.end_template.format(safe_z=safe_z,park_x=printer.park_x,park_y=printer.park_y,install_wait_seconds=printer.install_wait_seconds,remove_wait_seconds=printer.remove_wait_seconds).splitlines())
     gcode='\n'.join(lines)+'\n'
     validate_gcode(gcode, printer, require_pause=True)
-    est=(draw_len/max(0.1,work_speed/60))+(travel_len/max(0.1,travel_speed/60))+len(paths)*0.6+4
+    est=(draw_len/max(0.1,work_speed/60))+(travel_len/max(0.1,travel_speed/60))+len(sequence)*(0.6+dwell/1000.0)+4
     b=bound_info['tool_bounds']
-    return gcode, JobStats(draw_len,travel_len,est,b,len(paths))
+    return gcode, JobStats(draw_len,travel_len,est,b,len(sequence))
 
 def validate_gcode(gcode: str, printer: PrinterProfile, require_pause=True):
     errors=[]; absolute=True; pos={'X':0.0,'Y':0.0,'Z':0.0}; module_installed=False; service_wait_count=0

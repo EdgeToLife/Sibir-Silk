@@ -267,6 +267,10 @@ class PenSettings:
     air_test_delta_z: float = 3.0
     drawing_press_depth: float = 0.05
     drawing_lift_height: float = 5.0
+    # Paint-marker helpers (off by default; G4 dwell is not yet verified on A1 firmware).
+    dwell_ms: int = 0                 # pause after every pen-down before moving, ms
+    prime_strokes: int = 0            # priming strokes on paper before the job (board jobs)
+    reprime_every_mm: float = 0.0     # draw one priming stroke after this much drawing, 0 = never
 
     def to_dict(self):
         return asdict(self)

@@ -12,6 +12,7 @@ from .transfer import transfer_self_test
 from .models import Project, SceneObject, PrinterProfile
 from .pack3mf import build_gcode_3mf, inspect_gcode_3mf, build_orca_preview_3mf, inspect_orca_preview_3mf
 from .pipeline import prepare_paths, import_paths, detect_import_kind
+from .board_selftest import run_board_self_test
 
 def _svg_import_regression_test(td: str) -> None:
     d=Path(td)/'Тестовая папка'
@@ -273,6 +274,7 @@ def run_self_test() -> None:
         _live_transform_regression_test()
         _bounds_regression_test()
         _pen_calibration_regression_test()
+        run_board_self_test()
         _drawing_z_safety_regression_test()
         _direct_gcode_regression_test()
 
