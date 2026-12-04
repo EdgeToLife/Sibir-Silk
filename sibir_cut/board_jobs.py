@@ -145,10 +145,16 @@ def offset_closed(loop: Path, d: float) -> Path:
     return out + [out[0]]
 
 
-def silk_job_view_paths(view: SideView, pen_width: float, only_points: Optional[Sequence[Point]] = None) -> List[Path]:
+def silk_job_view_paths(view: SideView, pen_width: float, only_points: Optional[Sequence[Point]] = None,
+                        only_indices: Optional[Sequence[int]] = None) -> List[Path]:
     """Silkscreen paths as the pen will draw them (duplicates removed, touching strokes joined),
-    optionally only those nearest to the given points."""
+    optionally only those nearest to the given points or with the given indices in this list."""
     paths = join_close_endpoints(remove_duplicate_paths(silk_view_paths(view, pen_width)), 0.02)
+    if only_indices is not None:
+        keep = sorted({int(i) for i in only_indices if 0 <= int(i) < len(paths)})
+        if not keep:
+            raise GCodeError("Не выбрано ни одной линии для дорисовки.")
+        paths = [paths[i] for i in keep]
     if only_points is not None:
         paths = select_paths_near(paths, only_points)
     return paths
@@ -185,9 +191,11 @@ def outline_frame(view: SideView, pen_width: float) -> List[Path]:
 def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSettings, pen_width: float = 0.8,
                placement: Optional[Placement] = None, holes: Optional[Sequence[Hole]] = None,
                ring: bool = True, prime_area: Optional[PrimeArea] = None, register: str = "holes",
-               only_points: Optional[Sequence[Point]] = None) -> BoardJobs:
+               only_points: Optional[Sequence[Point]] = None,
+               only_indices: Optional[Sequence[int]] = None) -> BoardJobs:
     """only_points (view coordinates): keep just the silkscreen paths passing nearest to these
-    points, to touch up lines that did not come out."""
+    points, to touch up lines that did not come out. only_indices: the same by index in
+    silk_job_view_paths(view, pen_width) (what the window shows)."""
     view = board.side(side)
     if placement is None:
         placement = default_placement(view, printer)
@@ -212,7 +220,7 @@ def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSetting
     if prime_area is None:
         prime_area = default_prime_area(view, placement)
     n_prime = max(0, int(getattr(pen, "prime_strokes", 0) or 0))
-    silk = [[to_bed(x, y) for x, y in p] for p in silk_job_view_paths(view, pen_width, only_points)]
+    silk = [[to_bed(x, y) for x, y in p] for p in silk_job_view_paths(view, pen_width, only_points, only_indices)]
     silk = optimize_order(silk)
     crosses_job = BoardJob("crosses", side, optimize_order(cross), prime_area.strokes(0, n_prime))
     reprime = prime_area.strokes(2 * n_prime, 6) if float(getattr(pen, "reprime_every_mm", 0) or 0) > 0 else []

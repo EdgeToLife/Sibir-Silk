@@ -134,6 +134,20 @@ def _sample_board_tests(td: str) -> None:
     rj = build_jobs(board, "top", printer, pen_settings, pen, Placement(100.0, 100.0), only_points=[(vx, vy)])
     _check(len(rj.silk.paths) == 1 and _near(rj.silk.paths[0][0][0], bx0) or len(rj.silk.paths) == 1,
            f"Redraw selection wrong: {len(rj.silk.paths)} paths")
+    # Window touch-up by index (what the board panel uses).
+    ij = build_jobs(board, "top", printer, pen_settings, pen, Placement(100.0, 100.0), only_indices=[0, 0, 999])
+    _check(len(ij.silk.paths) == 1, f"only_indices selection wrong: {len(ij.silk.paths)}")
+    # Board settings in the project file.
+    from .models import BoardSettings, Project
+    prj = Project(board=BoardSettings(archive="x.zip", side="bottom", bare=True, register="outline",
+                                      thickness=1.5, x=10.0, y=20.0, locked=True))
+    back = Project.from_dict(prj.to_dict())
+    _check(back.board == prj.board, f"BoardSettings round trip: {back.board}")
+    _check(Project.from_dict({}).board is None, "Project without a board must have board=None")
+    odd = BoardSettings.from_dict({"side": "left", "register": "x", "thickness": -1, "unknown": 5})
+    _check(odd.side == "top" and odd.register == "holes" and odd.thickness == 0.0, f"BoardSettings not sanitised: {odd}")
+    _check(_near(BoardSettings(bare=True).effective_clearance(), 0.2) and _near(BoardSettings().effective_clearance(), 0.4),
+           "Default clearance wrong")
     _check("Совмещение по контуру" in report_text(board.side("top"), pen, find_conflicts([], [], pen, 0.4), oj),
            "Outline report text missing")
     _check(_near(hx, h0.x - 0 + 100.0) and _near(hy, h0.y + sb.HEIGHT + 100.0), "Hole placement on the bed wrong")

@@ -1,6 +1,6 @@
 [project]
 name = "sibir-silk"
-version = "0.2.0"
+version = "0.3.0"
 description = "PCB silkscreen pen plotter for Bambu Lab A1 + UMTS (fork of Sibir Cut)"
 requires-python = ">=3.12"
 license = {text = "GPL-3.0-or-later"}

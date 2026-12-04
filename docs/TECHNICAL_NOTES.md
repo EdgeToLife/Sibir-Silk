@@ -1,6 +1,6 @@
 # Технические заметки Sibir Silk
 
-Основа — Sibir Cut 0.3.3 (проверка автора 24.09.2026). Форк Sibir Silk оставляет только перо (0.1.0) и добавляет платы из Gerber (0.2.0).
+Основа — Sibir Cut 0.3.3 (проверка автора 24.09.2026). Форк Sibir Silk оставляет только перо (0.1.0), добавляет платы из Gerber (0.2.0, командная строка) и режим платы в окне (0.3.0).
 
 ## Архитектура
 
@@ -12,12 +12,13 @@
 - `shapes.py` — круг, капсула, многоугольник, расстояние до точки, сетка-индекс.
 - `board.py` — загрузка архива/папки, определение слоёв (имена EasyEDA/KiCad, расширения, атрибуты X2), вид стороны (низ зеркально по X), реперные отверстия.
 - `silk_check.py` — конфликты шелкографии с окнами маски: выборка по оси с шагом 0,05 мм, порог = перо/2 + запас.
-- `board_jobs.py` — размещение на столе, кресты (+ кольцо), прокачка, два задания с общей привязкой.
+- `board_jobs.py` — размещение на столе, метки совмещения (кресты с кольцом или контур, смещённый наружу на половину пера), прокачка, два задания с общей привязкой, выбор линий для дорисовки (по точкам или индексам).
 - `board_preview.py`, `board_cli.py` — превью SVG, отчёт, командная строка.
 - `sample_board.py`, `board_selftest.py` — искусственная плата и её самотест (входит в `--self-test`).
 - `gcode.py` — generator, statistics and second-pass safety validator.
 - `pack3mf.py` — packaging and structural inspection of `.gcode.3mf`.
-- `app.py` — Russian desktop UI.
+- `board_ui.py` — режим платы в главном окне: загрузка и расчёт в фоновом потоке, отрисовка на столе, перетаскивание (через `Canvas.move` по тегу `board`), выбор линий кликом, правая панель, создание и отправка заданий. Настройки платы — `BoardSettings` в проекте (`project.board`).
+- `app.py` — Russian desktop UI; пока открыта плата, события холста и кнопки левой панели передаются в `board_ui.py`.
 
 ## Bambu-specific decisions
 
@@ -27,7 +28,9 @@ The `.gcode.3mf` writer creates the OPC/3MF container, `Metadata/plate_1.gcode`,
 
 ## Hardware validation boundary
 
-No physical Bambu Lab A1 is attached to the execution environment. Therefore hardware acceptance of the generated `.gcode.3mf` against a specific firmware is **not claimed**. The first real test must be air-only.
+The development environment has no printer. Checked by the user on a Bambu Lab A1 (macOS, December 2026): LAN control (needs LAN Only + Developer Mode), pen calibration, the SVG orientation test, board jobs from the command line with outline registration. Not yet checked on the printer: board mode of the window (0.3.0), `G4` dwell.
+
+A1 Z homing touches the nozzle to the centre of the bed: homing with a board lying there raises Z zero by the board thickness.
 
 ## Windows build boundary
 

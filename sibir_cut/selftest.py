@@ -178,8 +178,8 @@ def _direct_gcode_regression_test() -> None:
         raise RuntimeError('Direct A1 G-code contains firmware pause that relocates the toolhead')
     if u.count('M400 S')<2:
         raise RuntimeError('Direct A1 G-code must hold in place for install and removal')
-    if u.count('M400 S10')<2:
-        raise RuntimeError('Default UMTS install/remove holds must be 10 seconds')
+    if u.count('M400 S30')<2:
+        raise RuntimeError('Default UMTS install/remove holds must be 30 seconds')
     park_ok=False
     for line in gcode.splitlines():
         code=line.split(';',1)[0].strip().upper()
@@ -200,8 +200,8 @@ def _service_wait_migration_test() -> None:
     old['install_wait_seconds']=300.0
     old['remove_wait_seconds']=180.0
     migrated=PrinterProfile.from_dict(old)
-    if migrated.install_wait_seconds != 10.0 or migrated.remove_wait_seconds != 10.0:
-        raise RuntimeError('0.2.9 default UMTS waits were not migrated to 10 seconds')
+    if migrated.install_wait_seconds != 30.0 or migrated.remove_wait_seconds != 30.0:
+        raise RuntimeError('0.2.9 default UMTS waits were not migrated to 30 seconds')
     custom=PrinterProfile().to_dict()
     custom['service_wait_version']=2
     custom['install_wait_seconds']=45.0

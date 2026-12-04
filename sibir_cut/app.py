@@ -13,6 +13,7 @@ from .printer_manager import open_printer_manager, auto_connect_saved_printer
 from .calibration_wizard import open_calibration_wizard
 from .job_settings import open_job_settings
 from .modern_ui import RoundedButton, RoundedPanel
+from .board_ui import BoardController
 from . import __version__
 
 APP_TITLE=f'Sibir Silk {__version__}'
@@ -25,6 +26,7 @@ class App(tk.Tk):
         self._drag=None;self._drag_active=False;self._transform_handle_radius=12;self.last_export_path=None
         self._lan_window=None;self._lan_client=None;self._printer_manager_window=None;self._calibration_wizard_window=None;self._job_settings_window=None
         self._printer_status_kind='idle';self._printer_status_value='Принтер не подключен'
+        self.board_ui=BoardController(self)
         self._style();self._build();self.refresh_all();self.protocol('WM_DELETE_WINDOW',self._close_app)
         self.after(450,lambda:auto_connect_saved_printer(self));self.after(1200,self._poll_printer_status)
     def _style(self):
@@ -74,7 +76,7 @@ class App(tk.Tk):
         left.pack(side='left',fill='y');left.pack_propagate(False)
         li=left.inner
         tk.Label(li,text='Объекты',bg='#ffffff',fg='#0f172a',font=('Segoe UI',13,'bold')).pack(anchor='w')
-        tk.Label(li,text='Импортированные контуры',bg='#ffffff',fg='#94a3b8',font=('Segoe UI',9)).pack(anchor='w',pady=(0,8))
+        tk.Label(li,text='SVG-контуры или плата из Gerber (ZIP)',bg='#ffffff',fg='#94a3b8',font=('Segoe UI',9)).pack(anchor='w',pady=(0,8))
         self.listbox=tk.Listbox(li,exportselection=False,relief='flat',bd=0,highlightthickness=1,highlightbackground='#e2e8f0',bg='#ffffff',fg='#0f172a',selectbackground='#ccfbf1',selectforeground='#134e4a',font=('Segoe UI',10))
         self.listbox.pack(fill='both',expand=True,pady=(0,12));self.listbox.bind('<<ListboxSelect>>',lambda e:self.load_obj_fields())
 
@@ -111,24 +113,29 @@ class App(tk.Tk):
         right.pack(side='right',fill='y');right.pack_propagate(False)
         ri=right.inner
         tk.Label(ri,text='Задание',bg='#ffffff',fg='#0f172a',font=('Segoe UI',13,'bold')).pack(anchor='w')
-        tk.Label(ri,text='Рисование маркером по контурам. Параметры пера — в настройках.',bg='#ffffff',fg='#64748b',font=('Segoe UI',9),wraplength=280,justify='left').pack(anchor='w',pady=(2,12))
+        self.task_desc=tk.Label(ri,text='Рисование маркером по контурам. Параметры пера — в настройках.',bg='#ffffff',fg='#64748b',font=('Segoe UI',9),wraplength=280,justify='left');self.task_desc.pack(anchor='w',pady=(2,4))
 
         self.work_speed=tk.DoubleVar();self.travel_speed=tk.DoubleVar();self.safe_z=tk.DoubleVar();self.pen_press=tk.DoubleVar();self.pen_lift=tk.DoubleVar()
 
         self.main_summary=tk.Label(ri,text='',bg='#ffffff',fg='#475569',font=('Segoe UI',9),justify='left',anchor='w',wraplength=285)
-        self.main_summary.pack(fill='x',pady=(12,8))
+        self.main_summary.pack(fill='x',pady=(4,6))
         ttk.Button(ri,text='⚙  Параметры пера',command=lambda:open_job_settings(self)).pack(fill='x',pady=(0,10))
         self.calib_label=tk.Label(ri,text='',bg='#ffffff',fg='#b91c1c',font=('Segoe UI',9,'bold'),justify='left',anchor='w',wraplength=285)
         self.calib_label.pack(fill='x',pady=(2,8))
-        ttk.Button(ri,text='Калибровка пера',command=lambda:open_calibration_wizard(self)).pack(fill='x',pady=(0,16))
+        ttk.Button(ri,text='Калибровка пера',command=lambda:open_calibration_wizard(self)).pack(fill='x',pady=(0,10))
 
-        sep=tk.Frame(ri,bg='#e2e8f0',height=1);sep.pack(fill='x',pady=(0,16))
-        self.slice_btn=RoundedButton(ri,'СОЗДАТЬ G-CODE',self.export,width=285,height=48,radius=15,bg='#0f172a',fg='white',hover='#1e293b',parent_bg='#ffffff',font=('Segoe UI',11,'bold'))
+        sep=tk.Frame(ri,bg='#e2e8f0',height=1);sep.pack(fill='x',pady=(0,10))
+        self.job_area=tk.Frame(ri,bg='#ffffff');self.job_area.pack(fill='x')
+        self.svg_job_frame=tk.Frame(self.job_area,bg='#ffffff')
+        self.slice_btn=RoundedButton(self.svg_job_frame,'СОЗДАТЬ G-CODE',self.export,width=285,height=48,radius=15,bg='#0f172a',fg='white',hover='#1e293b',parent_bg='#ffffff',font=('Segoe UI',11,'bold'))
         self.slice_btn.pack(fill='x',pady=(0,8))
-        self.send_btn=RoundedButton(ri,'СОЗДАТЬ И ОТПРАВИТЬ',self.export_and_send,width=285,height=52,radius=15,bg='#f97316',fg='white',hover='#ea580c',parent_bg='#ffffff',font=('Segoe UI',11,'bold'))
+        self.send_btn=RoundedButton(self.svg_job_frame,'СОЗДАТЬ И ОТПРАВИТЬ',self.export_and_send,width=285,height=52,radius=15,bg='#f97316',fg='white',hover='#ea580c',parent_bg='#ffffff',font=('Segoe UI',11,'bold'))
         self.send_btn.pack(fill='x')
-        ttk.Button(ri,text='Анимация траектории',command=self.animate_preview).pack(fill='x',pady=(14,4))
-        ttk.Button(ri,text='Профиль принтера / G-code',command=self.printer_profile).pack(fill='x')
+        ttk.Button(self.svg_job_frame,text='Анимация траектории',command=self.animate_preview).pack(fill='x',pady=(14,0))
+        self.svg_job_frame.pack(fill='x')
+        self.board_frame=self.board_ui.build_panel(self.job_area)
+        self._mode_board=False
+        ttk.Button(ri,text='Профиль принтера / G-code',command=self.printer_profile).pack(fill='x',pady=(10,0))
 
         bottom=tk.Frame(self,bg='#ffffff',height=34);bottom.pack(fill='x');bottom.pack_propagate(False)
         self.status=tk.Label(bottom,text='',bg='#ffffff',fg='#475569',font=('Segoe UI',9));self.status.pack(side='left',padx=14)
@@ -173,9 +180,27 @@ class App(tk.Tk):
             except Exception:pass
         self.destroy()
 
+    def _update_mode(self):
+        board=self.board_ui.active
+        if board!=self._mode_board:
+            self._mode_board=board
+            if board:
+                self.svg_job_frame.pack_forget();self.board_frame.pack(fill='x')
+                self.task_desc.config(text='Шелкография платы из Gerber: метки на бумаге, затем плата.')
+            else:
+                self.board_frame.pack_forget();self.svg_job_frame.pack(fill='x')
+                self.task_desc.config(text='Рисование маркером по контурам. Параметры пера — в настройках.')
+        if board:self.board_ui.update_panel()
     def current_index(self):
         s=self.listbox.curselection();return s[0] if s else None
     def load_obj_fields(self):
+        if self.board_ui.active:
+            b=self.project.board
+            if b.x is not None:self.vars['x'].set(b.x);self.vars['y'].set(b.y)
+            self.vars['scale'].set(1);self.vars['rotation'].set(0)
+            try:self.draw()
+            except Exception:pass
+            return
         i=self.current_index();
         if i is None:return
         o=self.project.objects[i]
@@ -191,14 +216,21 @@ class App(tk.Tk):
         if not self.future:return
         self.history.append(copy.deepcopy(self.project));self.project=self.future.pop();self.refresh_all()
     def apply_transform(self):
+        if self.board_ui.active:
+            if self.board_ui.set_position(self.vars['x'].get(),self.vars['y'].get()):self.refresh_all()
+            else:self.load_obj_fields()
+            return
         i=self.current_index();
         if i is None:return
         self.checkpoint();o=self.project.objects[i];o.x=self.vars['x'].get();o.y=self.vars['y'].get();o.scale=max(0.001,self.vars['scale'].get());o.rotation_deg=self.vars['rotation'].get();self.refresh_all()
     def mirror(self,ax):
+        if self.board_ui.active:
+            messagebox.showinfo('Плата','Для платы зеркало не нужно: выберите сторону справа. Низ рисуется зеркально, как вид снизу.',parent=self);return
         i=self.current_index();
         if i is None:return
         self.checkpoint();o=self.project.objects[i];setattr(o,'mirror_'+ax,not getattr(o,'mirror_'+ax));self.refresh_all()
     def duplicate_many(self):
+        if self.board_ui.active:return
         i=self.current_index()
         if i is None:return
         n=simpledialog.askinteger('Дублирование','Сколько копий создать?',initialvalue=2,minvalue=1,maxvalue=100,parent=self)
@@ -208,6 +240,8 @@ class App(tk.Tk):
             d=SceneObject.from_dict(base.to_dict());d.name=f'{base.name} копия {k+1}';d.x+=(k+1)*5;d.y+=(k+1)*5;self.project.objects.append(d)
         self.refresh_all()
     def align(self,mode):
+        if self.board_ui.active:
+            (self.board_ui.center if mode=='center' else self.board_ui.to_left)();return
         i=self.current_index()
         if i is None:return
         self.checkpoint();o=self.project.objects[i]
@@ -219,6 +253,7 @@ class App(tk.Tk):
         self.refresh_all()
 
     def delete(self):
+        if self.board_ui.active:self.board_ui.close();return
         i=self.current_index();
         if i is not None:self.checkpoint();self.project.objects.pop(i);self.refresh_all()
     def _run_background(self, title, fn, on_success):
@@ -260,8 +295,13 @@ class App(tk.Tk):
         self.after(50,poll)
 
     def do_import(self):
-        f=filedialog.askopenfilename(filetypes=[('SVG','*.svg'),('Все файлы','*.*')])
+        f=filedialog.askopenfilename(filetypes=[('SVG или Gerber (ZIP)','*.svg *.zip'),('SVG','*.svg'),('Gerber (ZIP)','*.zip'),('Все файлы','*.*')])
         if not f:return
+        if Path(f).suffix.lower()=='.zip':
+            self.board_ui.open_archive(f);return
+        if self.board_ui.active:
+            if not messagebox.askyesno('Импорт','Открыта плата. Закрыть её и импортировать SVG?',parent=self):return
+            self.board_ui.close(ask=False)
         try:
             detect_import_kind(f)
         except Exception as exc:
@@ -313,8 +353,16 @@ class App(tk.Tk):
             self.prepared_paths=[];self.prepare_error=str(exc)
     def refresh_all(self):
         self.apply_active_tool_calibration()
-        sel=self.current_index();self._rebuild_prepared();self.listbox.delete(0,'end');[self.listbox.insert('end',o.name) for o in self.project.objects]
-        if sel is not None and sel<len(self.project.objects):self.listbox.selection_set(sel);self.listbox.activate(sel)
+        sel=self.current_index();self._rebuild_prepared();self.listbox.delete(0,'end')
+        self.board_ui.sync();self._update_mode()
+        if self.board_ui.active:
+            self.listbox.insert('end',self.board_ui.list_label());self.listbox.selection_set(0);self.listbox.activate(0)
+            b=self.project.board
+            if b.x is not None:self.vars['x'].set(b.x);self.vars['y'].set(b.y)
+            self.vars['scale'].set(1);self.vars['rotation'].set(0)
+        else:
+            [self.listbox.insert('end',o.name) for o in self.project.objects]
+            if sel is not None and sel<len(self.project.objects):self.listbox.selection_set(sel);self.listbox.activate(sel)
         self.refresh_fields();self.draw();self.update_status()
     def _canvas_to_bed(self,cx,cy):
         ox,oy=self.origin;z=self.zoom;p=self.project.printer
@@ -358,6 +406,7 @@ class App(tk.Tk):
         if y0<yb:obj.y+=yb-y0
         if y1>yt:obj.y-=y1-yt
     def on_canvas_press(self,event):
+        if self.board_ui.active:return self.board_ui.on_press(event)
         x,y=self._canvas_to_bed(event.x,event.y)
         sel=self.current_index();handles=self._transform_handles(sel)
         action=None;hit=sel
@@ -386,6 +435,7 @@ class App(tk.Tk):
             drag['start_distance']=max(1e-6,math.hypot(x-center[0],y-center[1]))
         self._drag=drag;self._drag_active=True
     def on_canvas_drag(self,event):
+        if self.board_ui.active:return self.board_ui.on_drag(event)
         if not self._drag:return
         i=self._drag['index']
         if i>=len(self.project.objects):return
@@ -406,9 +456,14 @@ class App(tk.Tk):
             set_object_transform_about_center(o,self._drag['center'],scale=new_scale,rotation_deg=self._drag['start_rotation'])
         self._sync_transform_fields(o);self.draw()
     def on_canvas_release(self,event):
+        if self.board_ui.active:return self.board_ui.on_release(event)
         if not self._drag:return
         self._drag=None;self._drag_active=False;self.refresh_all()
     def on_canvas_hover(self,event):
+        if self.board_ui.active:
+            try:self.canvas.configure(cursor=self.board_ui.cursor(event))
+            except Exception:pass
+            return
         try:
             h=self._transform_handles()
             if h and self._near_px(event,h['rotate'],14):cursor='crosshair'
@@ -435,6 +490,13 @@ class App(tk.Tk):
         A=pt(0,t);B=pt(l,bm);c.create_rectangle(A[0],A[1],B[0],B[1],fill='#e5e7eb',outline='')
         A=pt(r,t);B=pt(p.bed_width,bm);c.create_rectangle(A[0],A[1],B[0],B[1],fill='#e5e7eb',outline='')
         a=pt(l,bm);bb=pt(r,t);c.create_rectangle(a[0],bb[1],bb[0],a[1],outline='#64748b',dash=(5,4),width=2)
+        if self.board_ui.active:
+            self.board_ui.draw(c,pt,z)
+            c.create_text(ox+8,oy+8,text=self.board_ui.help_text(),anchor='nw',fill='#334155')
+            try:hgt=int(c.winfo_height());wid=int(c.winfo_width())
+            except Exception:hgt=wid=0
+            if hgt>100:c.create_text(8,hgt-8,text=self.board_ui.steps_text(),anchor='sw',fill='#475569',font=('Segoe UI',9),width=max(200,wid-16))
+            return
         if self._drag_active:
             paths=[]
             for obj in self.project.objects:paths.extend(transformed_paths(obj))
@@ -468,6 +530,8 @@ class App(tk.Tk):
         c.create_text(ox+8,oy+8,text='ЛКМ: двигать  •  ○: вращать  •  ■: масштаб  •  Shift при вращении: шаг 15°',anchor='nw',fill='#334155')
 
     def update_status(self):
+        if self.board_ui.active:
+            text,warn=self.board_ui.status_text();self.status.config(text=text);self.warn.config(text=warn,foreground='#b91c1c' if warn.startswith('⛔') else '#b45309');return
         try:
             if self.prepare_error:
                 self.status.config(text=self.prepare_error);self.warn.config(text='');return
@@ -490,7 +554,7 @@ class App(tk.Tk):
     def open_project(self):
         f=filedialog.askopenfilename(filetypes=[('Проекты','*.silk *.ncut'),('Sibir Silk project','*.silk'),('Sibir Cut project','*.ncut')]);
         if f:
-            try:self.project=load_project(f);self.current_file=f;self.refresh_all()
+            try:self.project=load_project(f);self.current_file=f;self.board_ui._failed=None;self.refresh_all()
             except Exception as e:messagebox.showerror('Проект',str(e))
     def printer_profile(self):
         w=tk.Toplevel(self);w.title('Профиль оборудования — Bambu Lab A1 + UMTS');w.geometry('760x760');w.transient(self);w.grab_set();p=self.project.printer
@@ -590,10 +654,37 @@ def calibration_gui_self_test():
             raise RuntimeError('Live transform handles were not created')
         from .lan_checks import lan_dialog_self_test
         lan_dialog_self_test(app)
+        _board_mode_self_test(app)
     finally:
         if app is not None:
             try:app.destroy()
             except Exception:pass
+
+def _board_mode_self_test(app):
+    """Board (Gerber) mode on the synthetic board: load, draw, select a line, build the three jobs."""
+    import tempfile,types
+    from . import sample_board as sb
+    from .models import BoardSettings
+    tmp=Path(tempfile.mkdtemp(prefix='sibir-silk-ui-'));z=tmp/'demo.zip';z.write_bytes(sb.sample_zip_bytes())
+    saved=copy.deepcopy(app.project.printer)
+    try:
+        p=app.project.printer;p.set_tool_calibration('pen',offset_x=0.0,offset_y=-32.0,z=4.0,safe_z=9.0,xy_calibrated=True,z_calibrated=True);p.apply_tool_calibration()
+        app.project.objects=[];app.project.board=BoardSettings(archive=str(z))
+        bu=app.board_ui;bu.load_sync();app.refresh_all();app.update_idletasks()
+        a=bu.analysis
+        if a is None or not a.paths or len(a.reg_holes)<2:raise RuntimeError('Board mode: sample board not analysed')
+        if not app.board_frame.winfo_ismapped() and app.svg_job_frame.winfo_ismapped():raise RuntimeError('Board panel not shown')
+        g1,_,z1=bu.build_gcode('marks',False);g2,_,z2=bu.build_gcode('silk',False)
+        if abs(z1-4.0)>1e-9 or abs(z2-5.6)>1e-9:raise RuntimeError(f'Board job Z wrong: {z1}, {z2}')
+        m=bu.mapper();cx,cy=app._bed_to_canvas(*m(*a.paths[0][0]));ev=types.SimpleNamespace(x=cx,y=cy)
+        bu.on_press(ev);bu.on_release(ev)
+        if bu.selected!={0}:raise RuntimeError(f'Click selection wrong: {bu.selected}')
+        g3,_,_=bu.build_gcode('redraw',False)
+        if g3.count('tool down')!=1+app.project.board.prime_strokes:raise RuntimeError(f"Redraw job wrong: {g3.count('tool down')} pen-downs")
+        bu.close(ask=False);app.update_idletasks()
+        if app.project.board is not None:raise RuntimeError('Board not closed')
+    finally:
+        app.project.printer=saved;app.project.board=None
 
 def main():
     App().mainloop()
