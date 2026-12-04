@@ -52,6 +52,26 @@ def _saved_calibration() -> Optional[dict]:
     return None
 
 
+def _send(path: Path) -> int:
+    """Upload one file to the saved printer; the job is started from the printer screen."""
+    try:
+        from .lan import load_lan_config
+        from .transfer import upload_file
+        cfg = load_lan_config()
+        host = str(cfg.get("host", "") or "").strip()
+        secret = str(cfg.get("access_code", "") or "").strip()
+        if not host or not secret:
+            print("  ! Отправка: нет сохранённого IP и access code. Подключитесь к принтеру в программе "
+                  "с включённым «Запомнить access code».", file=sys.stderr)
+            return 1
+        result = upload_file(host, secret, path)
+        print(f"  → отправлено на A1: {result.get('remote_path')}")
+        return 0
+    except Exception as exc:
+        print(f"  ! Отправка не удалась: {exc}", file=sys.stderr)
+        return 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(prog="python -m sibir_cut.board_cli",
                                 description="Проверка шелкографии из Gerber для рисования маркером: превью, отчёт, G-code.")
@@ -81,6 +101,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--dwell", type=int, default=0, help="пауза после опускания пера, мс (0)")
     g.add_argument("--wait", type=float, default=30.0,
                    help="пауза на установку и снятие держателя в точке парковки, с (30)")
+    g.add_argument("--send", action="store_true",
+                   help="отправить G-code на A1 по LAN (IP и access code из настроек программы); запуск — с экрана принтера")
     g.add_argument("--air", action="store_true", help="пробный прогон в воздухе (перо не опускается)")
     return p
 
@@ -185,6 +207,8 @@ def main(argv: Optional[List[str]] = None) -> int:
                 gpath = out_dir / f"{stem}_{side}_{n}_{job.name}.gcode"
                 gpath.write_text(g, encoding="utf-8")
                 print(f"G-code: {gpath}  (Z касания {z:.2f} мм, ≈ {stats.estimated_seconds / 60:.1f} мин)")
+                if args.send:
+                    code = max(code, _send(gpath))
         print()
     rpath = out_dir / f"{stem}_report.txt"
     rpath.write_text("\n".join(report_parts), encoding="utf-8")
