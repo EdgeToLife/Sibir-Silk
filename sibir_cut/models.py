@@ -1,7 +1,7 @@
 from __future__ import annotations
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field, asdict, fields
 import base64
-from typing import List, Tuple, Dict, Any
+from typing import List, Tuple, Dict, Any, Optional
 
 Point = Tuple[float, float]
 Path = List[Point]
@@ -37,8 +37,8 @@ class PrinterProfile:
     # Bambu firmware M400 U1 always parks in its own pause/wiper location.
     # UMTS therefore uses an in-place timed service hold at park_x/park_y.
     service_wait_version: int = 3
-    install_wait_seconds: float = 10.0
-    remove_wait_seconds: float = 10.0
+    install_wait_seconds: float = 30.0
+    remove_wait_seconds: float = 30.0
     max_work_speed: float = 120.0  # mm/s
     max_travel_speed: float = 200.0
     max_accel: float = 3000.0
@@ -213,13 +213,13 @@ class PrinterProfile:
             obj.end_template=defaults.end_template
             obj.pause_gcode=defaults.pause_gcode
             obj.service_wait_version=3
-            if float(getattr(obj,'install_wait_seconds',0) or 0)<=0: obj.install_wait_seconds=10.0
-            if float(getattr(obj,'remove_wait_seconds',0) or 0)<=0: obj.remove_wait_seconds=10.0
+            if float(getattr(obj,'install_wait_seconds',0) or 0)<=0: obj.install_wait_seconds=30.0
+            if float(getattr(obj,'remove_wait_seconds',0) or 0)<=0: obj.remove_wait_seconds=30.0
         if not had_service_v3:
             # 0.2.9 shipped with very long default service holds (300/180 s).
             # Shorten only those legacy defaults; preserve any user-custom value.
-            if abs(float(getattr(obj,'install_wait_seconds',0) or 0)-300.0)<1e-9: obj.install_wait_seconds=10.0
-            if abs(float(getattr(obj,'remove_wait_seconds',0) or 0)-180.0)<1e-9: obj.remove_wait_seconds=10.0
+            if abs(float(getattr(obj,'install_wait_seconds',0) or 0)-300.0)<1e-9: obj.install_wait_seconds=30.0
+            if abs(float(getattr(obj,'remove_wait_seconds',0) or 0)-180.0)<1e-9: obj.remove_wait_seconds=30.0
             obj.service_wait_version=3
         # Rebrand only untouched 0.2.10 default templates. Custom user G-code
         # is preserved exactly as entered.
@@ -304,21 +304,67 @@ class SceneObject:
 
 
 @dataclass
+class BoardSettings:
+    """A board opened from Gerber files: what to draw and where it lies on the bed."""
+    archive: str = ""            # .zip or folder with the Gerber/Excellon files
+    side: str = "top"            # "top" or "bottom" (bottom is drawn mirrored, as seen from below)
+    bare: bool = False           # side without copper: only holes are obstacles
+    register: str = "holes"      # "holes": crosses under mounting holes; "outline": board contour
+    thickness: float = 1.6       # board thickness, mm (board contact Z = paper contact Z + thickness)
+    pen_width: float = 0.8       # marker line width, mm
+    clearance: Optional[float] = None  # gap from the ink edge to a pad; None: 0.4, or 0.2 with bare
+    prime_strokes: int = 3       # priming strokes on paper before each job
+    x: Optional[float] = None    # bed position of the board's lower-left corner (None: centred)
+    y: Optional[float] = None
+    locked: bool = False         # placement fixed once the registration marks are drawn
+
+    def effective_clearance(self) -> float:
+        if self.clearance is not None:
+            return max(0.0, float(self.clearance))
+        return 0.2 if self.bare else 0.4
+
+    def to_dict(self):
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d):
+        d = d if isinstance(d, dict) else {}
+        known = {f.name for f in fields(cls)}
+        obj = cls(**{k: v for k, v in d.items() if k in known})
+        obj.archive = str(obj.archive or "")
+        obj.side = obj.side if obj.side in ("top", "bottom") else "top"
+        obj.register = obj.register if obj.register in ("holes", "outline") else "holes"
+        obj.bare = bool(obj.bare)
+        obj.locked = bool(obj.locked)
+        obj.thickness = max(0.0, float(obj.thickness))
+        obj.pen_width = max(0.05, float(obj.pen_width))
+        obj.clearance = None if obj.clearance is None else max(0.0, float(obj.clearance))
+        obj.prime_strokes = max(0, int(obj.prime_strokes))
+        obj.x = None if obj.x is None else float(obj.x)
+        obj.y = None if obj.y is None else float(obj.y)
+        return obj
+
+
+@dataclass
 class Project:
     version: int = 1
     printer: PrinterProfile = field(default_factory=PrinterProfile)
     pen: PenSettings = field(default_factory=PenSettings)
     objects: List[SceneObject] = field(default_factory=list)
     notes: str = ""
+    board: Optional[BoardSettings] = None
 
     def to_dict(self):
-        return {
+        d = {
             "version": self.version,
             "printer": self.printer.to_dict(),
             "pen": self.pen.to_dict(),
             "objects": [o.to_dict() for o in self.objects],
             "notes": self.notes,
         }
+        if self.board is not None:
+            d["board"] = self.board.to_dict()
+        return d
 
     @classmethod
     def from_dict(cls, d):
@@ -329,4 +375,5 @@ class Project:
             pen=PenSettings.from_dict(d.get("pen", d.get("material", {}))),
             objects=[SceneObject.from_dict(o) for o in d.get("objects", [])],
             notes=d.get("notes", ""),
+            board=BoardSettings.from_dict(d["board"]) if isinstance(d.get("board"), dict) else None,
         )
