@@ -81,12 +81,14 @@ def _bounds_error_message(info, printer):
 
 def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings, air_test=False, *,
                   contact_z: Optional[float] = None, prime_paths: Sequence[Path] = (),
-                  reprime_paths: Sequence[Path] = (), title: str = ""):
+                  reprime_paths: Sequence[Path] = (), title: str = "", prime_contact_z: Optional[float] = None):
     """Pen G-code for the A1.
 
     contact_z overrides the calibrated first-contact Z (e.g. board surface instead of paper).
     prime_paths are drawn first, in the given order. After every pen.reprime_every_mm of drawing
     the next path from reprime_paths is drawn (cycling through the list).
+    prime_contact_z is the first-contact Z for prime/reprime strokes when they are drawn on a
+    different surface than the job (paper in front of a board); defaults to contact_z.
     """
     if not printer.calibrated:
         raise GCodeError("Профиль принтера не откалиброван. Экспорт заблокирован.")
@@ -107,11 +109,15 @@ def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings,
         raise GCodeError(f"Подъём пера {lift:.3f} мм слишком мал. Требуется минимум 3 мм.")
     if not (0 <= dwell <= 2000):
         raise GCodeError(f"Пауза после опускания пера {dwell} мс вне диапазона 0…2000 мс.")
+    prime_contact=float(contact_z if prime_contact_z is None else prime_contact_z)
     work_z=contact_z-press
-    safe_z=max(float(printer.safe_z),float(pen.safe_z),contact_z+lift)
-    if work_z < printer.min_z-1e-6 or safe_z > printer.max_z+1e-6:
-        raise GCodeError(f"Расчёт Z вне диапазона принтера: рабочая Z={work_z:.3f}, безопасная Z={safe_z:.3f}.")
-    if air_test: work_z = min(printer.max_z, safe_z + max(1.0, pen.air_test_delta_z))
+    prime_work_z=prime_contact-press
+    safe_z=max(float(printer.safe_z),float(pen.safe_z),contact_z+lift,prime_contact+lift)
+    if min(work_z,prime_work_z) < printer.min_z-1e-6 or safe_z > printer.max_z+1e-6:
+        raise GCodeError(f"Расчёт Z вне диапазона принтера: рабочая Z={min(work_z,prime_work_z):.3f}, безопасная Z={safe_z:.3f}.")
+    if air_test:
+        work_z = min(printer.max_z, safe_z + max(1.0, pen.air_test_delta_z))
+        prime_work_z = work_z
     work_speed=min(pen.work_speed,printer.max_work_speed)*60
     travel_speed=min(pen.travel_speed,printer.max_travel_speed)*60
     lines=[]
@@ -121,6 +127,8 @@ def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings,
         lines.append(f"; JOB: {title}")
     lines.append(f"; PEN: {pen.name}")
     lines.append(f"; PEN CONTACT Z: {_fmt(contact_z)}")
+    if (prime_paths or reprime_paths) and abs(prime_contact-contact_z) > 1e-9:
+        lines.append(f"; PRIME CONTACT Z: {_fmt(prime_contact)}")
     lines.append(f"; PEN PRESS DEPTH: {_fmt(pen.drawing_press_depth)} mm")
     lines.append(f"; PEN LIFT HEIGHT: {_fmt(pen.drawing_lift_height)} mm")
     if dwell:
@@ -142,7 +150,8 @@ def generate_gcode(paths: List[Path], printer: PrinterProfile, pen: PenSettings,
         label=f"travel path {pi}" if kind=='draw' else f"travel path {pi} ({kind})"
         lines.append(f"G1 X{_fmt(x0)} Y{_fmt(y0)} F{_fmt(travel_speed)} ; {label}")
         travel_len+=math.hypot(x0-cur[0],y0-cur[1]);cur=(x0,y0)
-        lines.append(f"G1 Z{_fmt(work_z)} F300 ; tool down")
+        wz=work_z if kind=='draw' else prime_work_z
+        lines.append(f"G1 Z{_fmt(wz)} F300 ; tool down")
         lines.append("M400 ; wait until pen reaches drawing Z")
         if dwell:
             lines.append(f"G4 P{dwell} ; let the ink flow")

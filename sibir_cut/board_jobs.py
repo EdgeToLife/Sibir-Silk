@@ -192,7 +192,9 @@ def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSetting
 
 
 def job_gcode(job: BoardJob, printer: PrinterProfile, pen: PenSettings, contact_z: Optional[float] = None,
-              air_test: bool = False):
+              air_test: bool = False, prime_z: Optional[float] = None):
+    """prime_z: contact Z of the paper under the priming strokes (they are drawn beside the board)."""
     title = ("метки совмещения на бумаге" if job.name == "crosses" else "шелкография") + f", сторона {job.side}"
     return generate_gcode(job.paths, printer, pen, air_test, contact_z=contact_z,
-                          prime_paths=job.prime_paths, reprime_paths=job.reprime_paths, title=title)
+                          prime_paths=job.prime_paths, reprime_paths=job.reprime_paths, title=title,
+                          prime_contact_z=prime_z)

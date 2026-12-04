@@ -131,7 +131,17 @@ def _sample_board_tests(td: str) -> None:
            "Outline report text missing")
     _check(_near(hx, h0.x - 0 + 100.0) and _near(hy, h0.y + sb.HEIGHT + 100.0), "Hole placement on the bed wrong")
     g1, _ = job_gcode(jobs.crosses, printer, pen_settings, contact_z=6.0)
-    g2, _ = job_gcode(jobs.silk, printer, pen_settings, contact_z=7.6)
+    g2, _ = job_gcode(jobs.silk, printer, pen_settings, contact_z=7.6, prime_z=6.0)
+    # Priming strokes lie on the paper in front of the board: they must go down to the paper Z,
+    # the silkscreen to the board Z (press 0.3).
+    downs = []
+    lines2 = g2.splitlines()
+    for i, ln in enumerate(lines2):
+        if "tool down" in ln:
+            downs.append((float(ln.split()[1][1:]), "(prime)" in lines2[i - 1] or "(reprime)" in lines2[i - 1]))
+    _check(any(p for _, p in downs) and all(_near(z, 5.7) for z, p in downs if p), f"Prime Z must be paper Z: {downs[:6]}")
+    _check(all(_near(z, 7.3) for z, p in downs if not p), "Silk Z must be board Z")
+    _check("; PRIME CONTACT Z: 6" in g2, "Prime contact comment missing")
     for g in (g1, g2):
         validate_gcode(g, printer)
     # Nozzle = tool - offset (offset X -30, Y +5): the horizontal arm of the first cross ends at

@@ -203,7 +203,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             board_z = args.board_z if args.board_z is not None else paper_z + args.thickness
             for n, job, z in ((1, jobs.crosses, paper_z), (2, jobs.silk, board_z)):
                 try:
-                    g, stats = job_gcode(job, printer, pen, contact_z=z, air_test=args.air)
+                    g, stats = job_gcode(job, printer, pen, contact_z=z, air_test=args.air, prime_z=paper_z)
                 except GCodeError as exc:
                     print(f"  ! G-code «{job.name}»: {exc}", file=sys.stderr)
                     code = 1
