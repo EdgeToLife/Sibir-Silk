@@ -14,6 +14,7 @@ from .excellon import Hole
 from .gcode import GCodeError, generate_gcode
 from .geometry import join_close_endpoints, optimize_order, path_length, remove_duplicate_paths
 from .models import PenSettings, PrinterProfile
+from .shapes import point_segment_distance
 
 Point = Tuple[float, float]
 Path = List[Point]
@@ -144,6 +145,33 @@ def offset_closed(loop: Path, d: float) -> Path:
     return out + [out[0]]
 
 
+def silk_job_view_paths(view: SideView, pen_width: float, only_points: Optional[Sequence[Point]] = None) -> List[Path]:
+    """Silkscreen paths as the pen will draw them (duplicates removed, touching strokes joined),
+    optionally only those nearest to the given points."""
+    paths = join_close_endpoints(remove_duplicate_paths(silk_view_paths(view, pen_width)), 0.02)
+    if only_points is not None:
+        paths = select_paths_near(paths, only_points)
+    return paths
+
+
+def path_distance(path: Path, px: float, py: float) -> float:
+    if len(path) == 1:
+        return math.hypot(path[0][0] - px, path[0][1] - py)
+    return min(point_segment_distance(px, py, a[0], a[1], b[0], b[1]) for a, b in zip(path, path[1:]))
+
+
+def select_paths_near(paths: Sequence[Path], points: Sequence[Point], max_distance: float = 1.0) -> List[Path]:
+    """For every point, the one path passing closest to it (within max_distance)."""
+    chosen: List[int] = []
+    for px, py in points:
+        best = min(range(len(paths)), key=lambda i: path_distance(paths[i], px, py), default=None)
+        if best is None or path_distance(paths[best], px, py) > max_distance:
+            raise GCodeError(f"Рядом с точкой X {px:.2f} Y {py:.2f} нет линии шелкографии (ближе {max_distance:g} мм).")
+        if best not in chosen:
+            chosen.append(best)
+    return [list(paths[i]) for i in chosen]
+
+
 def outline_frame(view: SideView, pen_width: float) -> List[Path]:
     """Board contour drawn on paper so that the inner edge of the ink touches the board edge."""
     loops = join_close_endpoints([list(p) for p in view.outline if len(p) >= 2], 0.05)
@@ -156,7 +184,10 @@ def outline_frame(view: SideView, pen_width: float) -> List[Path]:
 
 def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSettings, pen_width: float = 0.8,
                placement: Optional[Placement] = None, holes: Optional[Sequence[Hole]] = None,
-               ring: bool = True, prime_area: Optional[PrimeArea] = None, register: str = "holes") -> BoardJobs:
+               ring: bool = True, prime_area: Optional[PrimeArea] = None, register: str = "holes",
+               only_points: Optional[Sequence[Point]] = None) -> BoardJobs:
+    """only_points (view coordinates): keep just the silkscreen paths passing nearest to these
+    points, to touch up lines that did not come out."""
     view = board.side(side)
     if placement is None:
         placement = default_placement(view, printer)
@@ -181,9 +212,7 @@ def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSetting
     if prime_area is None:
         prime_area = default_prime_area(view, placement)
     n_prime = max(0, int(getattr(pen, "prime_strokes", 0) or 0))
-    silk = [[to_bed(x, y) for x, y in p] for p in silk_view_paths(view, pen_width)]
-    silk = remove_duplicate_paths(silk)
-    silk = join_close_endpoints(silk, 0.02)
+    silk = [[to_bed(x, y) for x, y in p] for p in silk_job_view_paths(view, pen_width, only_points)]
     silk = optimize_order(silk)
     crosses_job = BoardJob("crosses", side, optimize_order(cross), prime_area.strokes(0, n_prime))
     reprime = prime_area.strokes(2 * n_prime, 6) if float(getattr(pen, "reprime_every_mm", 0) or 0) > 0 else []

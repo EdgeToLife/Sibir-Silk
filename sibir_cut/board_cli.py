@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import List, Optional, Tuple
 
 from .board import BoardError, load_board
-from .board_jobs import Placement, build_jobs, job_gcode, silk_view_paths
+from .board_jobs import Placement, build_jobs, job_gcode, silk_job_view_paths, silk_view_paths
 from .board_preview import preview_svg, report_text
 from .excellon import Hole
 from .gcode import GCodeError
@@ -89,6 +89,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--register", choices=["holes", "outline"], default="holes",
                    help="совмещение: holes — кресты под крепёжными отверстиями (по умолчанию), "
                         "outline — контур платы на бумаге, заготовка кладётся в него")
+    p.add_argument("--redraw", default=None, metavar="\"X,Y;X,Y\"",
+                   help="дорисовать только линии шелкографии, проходящие ближе всего к этим точкам "
+                        "(координаты Gerber); создаётся только задание шелкографии")
     p.add_argument("--no-ring", action="store_true", help="рисовать только кресты, без кольца по размеру отверстия")
     g = p.add_argument_group("G-code")
     g.add_argument("--gcode", action="store_true", help="создать G-code двух заданий: кресты и шелкография")
@@ -183,15 +186,22 @@ def main(argv: Optional[List[str]] = None) -> int:
                 d = near.diameter if near is not None and math.hypot(near.x - vx, near.y - vy) < 0.5 else 2.7
                 holes.append(Hole(vx, vy, d, None))
         placement = Placement(*args.at) if args.at else None
+        only = [view.to_view(gx, gy) for gx, gy in _parse_holes(args.redraw)] if args.redraw else None
         jobs = None
         try:
             jobs = build_jobs(board, side, printer, pen, args.pen, placement, holes, ring=not args.no_ring,
-                              register=args.register)
+                              register=args.register, only_points=only)
         except GCodeError as exc:
             print(f"  ! {exc}")
+            if only is not None:
+                return 1
         paths = silk_view_paths(view, args.pen)
+        if only is not None:
+            paths = silk_job_view_paths(view, args.pen, only)
+            print(f"Дорисовка: выбрано линий {len(paths)} по {len(only)} точкам.")
         conflicts = find_conflicts(paths, view.pads, args.pen, args.clearance)
-        svg_path = out_dir / f"{stem}_{side}_preview.svg"
+        suffix = "_redraw" if only is not None else ""
+        svg_path = out_dir / f"{stem}_{side}{suffix}_preview.svg"
         svg_path.write_text(preview_svg(view, args.pen, conflicts, jobs, paths), encoding="utf-8")
         text = report_text(view, args.pen, conflicts, jobs, speed=args.speed)
         if args.bare:
@@ -201,14 +211,17 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"Превью: {svg_path}")
         if args.gcode and jobs is not None:
             board_z = args.board_z if args.board_z is not None else paper_z + args.thickness
-            for n, job, z in ((1, jobs.crosses, paper_z), (2, jobs.silk, board_z)):
+            todo = ((1, jobs.crosses, paper_z), (2, jobs.silk, board_z))
+            if only is not None:
+                todo = todo[1:]
+            for n, job, z in todo:
                 try:
                     g, stats = job_gcode(job, printer, pen, contact_z=z, air_test=args.air, prime_z=paper_z)
                 except GCodeError as exc:
                     print(f"  ! G-code «{job.name}»: {exc}", file=sys.stderr)
                     code = 1
                     continue
-                gpath = out_dir / f"{stem}_{side}_{n}_{job.name}.gcode"
+                gpath = out_dir / f"{stem}_{side}_{n}_{job.name}{suffix}.gcode"
                 gpath.write_text(g, encoding="utf-8")
                 print(f"G-code: {gpath}  (Z касания {z:.2f} мм, ≈ {stats.estimated_seconds / 60:.1f} мин)")
                 if args.send:

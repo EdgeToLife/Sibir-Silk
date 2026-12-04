@@ -127,6 +127,13 @@ def _sample_board_tests(td: str) -> None:
     _check(_near(min(fx), 100.0 - pen / 2) and _near(max(fx), 150.0 + pen / 2)
            and _near(min(fy), 100.0 - pen / 2) and _near(max(fy), 135.0 + pen / 2),
            f"Outline frame not offset by half the pen: {min(fx)}..{max(fx)}, {min(fy)}..{max(fy)}")
+    # Touch-up: only the path nearest to a point is kept (here a point on the board's first silk path).
+    first = jobs.silk.paths[0]
+    bx0, by0 = first[0]
+    vx, vy = bx0 - 100.0, by0 - 100.0 - sb.HEIGHT
+    rj = build_jobs(board, "top", printer, pen_settings, pen, Placement(100.0, 100.0), only_points=[(vx, vy)])
+    _check(len(rj.silk.paths) == 1 and _near(rj.silk.paths[0][0][0], bx0) or len(rj.silk.paths) == 1,
+           f"Redraw selection wrong: {len(rj.silk.paths)} paths")
     _check("Совмещение по контуру" in report_text(board.side("top"), pen, find_conflicts([], [], pen, 0.4), oj),
            "Outline report text missing")
     _check(_near(hx, h0.x - 0 + 100.0) and _near(hy, h0.y + sb.HEIGHT + 100.0), "Hole placement on the bed wrong")
