@@ -79,6 +79,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--prime", type=int, default=3, help="штрихов прокачки перед заданием (3)")
     g.add_argument("--reprime", type=float, default=0.0, help="повторная прокачка каждые N мм линии (0 — нет)")
     g.add_argument("--dwell", type=int, default=0, help="пауза после опускания пера, мс (0)")
+    g.add_argument("--wait", type=float, default=30.0,
+                   help="пауза на установку и снятие держателя в точке парковки, с (30)")
     g.add_argument("--air", action="store_true", help="пробный прогон в воздухе (перо не опускается)")
     return p
 
@@ -113,6 +115,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         print(f"  ! {w}")
 
     printer = PrinterProfile()
+    printer.install_wait_seconds = printer.remove_wait_seconds = max(1.0, float(args.wait))
     pen = PenSettings(name=f"Маркер {args.pen:g} мм", work_speed=args.speed, drawing_press_depth=args.press,
                       drawing_lift_height=args.lift, dwell_ms=args.dwell, prime_strokes=args.prime,
                       reprime_every_mm=args.reprime)
