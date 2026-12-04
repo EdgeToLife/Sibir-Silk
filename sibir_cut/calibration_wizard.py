@@ -208,7 +208,7 @@ def open_calibration_wizard(app):
             b=card("Совмещение с меткой")
             ttk.Button(b,text="Перейти к метке на безопасной Z",command=go_offset_start).pack(anchor="w")
             row=ttk.Frame(b);row.pack(fill="x",pady=10)
-            ttk.Label(row,text="Шаг XY").pack(side="left");ttk.Combobox(row,textvariable=xy_step,values=[1.0,0.5,0.2,0.1,0.05],state="readonly",width=8).pack(side="left",padx=6)
+            ttk.Label(row,text="Шаг XY").pack(side="left");ttk.Combobox(row,textvariable=xy_step,values=[10.0,5.0,1.0,0.5,0.2,0.1,0.05],state="readonly",width=8).pack(side="left",padx=6)
             for txt,ax,sgn in [("X −","X",-1),("X +","X",1),("Y −","Y",-1),("Y +","Y",1)]:ttk.Button(row,text=txt,command=lambda a=ax,s=sgn:jog_xy(a,s)).pack(side="left",padx=2)
             ps=client.position_snapshot();ttk.Label(b,text=f"Положение сопла: X={ps.get('x') if ps.get('x') is not None else '—'}  Y={ps.get('y') if ps.get('y') is not None else '—'}").pack(anchor="w")
             ttk.Button(b,text="КОНЧИК НА МЕТКЕ — сохранить Offset X/Y",style="Accent.TButton",command=save_offset).pack(anchor="w",pady=(10,0))
