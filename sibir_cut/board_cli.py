@@ -86,6 +86,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--out", default=None, help="папка для результатов (по умолчанию рядом с архивом)")
     p.add_argument("--holes", default=None, help="реперные отверстия вручную, координаты Gerber: \"X,Y;X,Y\"")
     p.add_argument("--at", type=float, nargs=2, metavar=("X", "Y"), help="где на столе левый нижний угол платы, мм")
+    p.add_argument("--register", choices=["holes", "outline"], default="holes",
+                   help="совмещение: holes — кресты под крепёжными отверстиями (по умолчанию), "
+                        "outline — контур платы на бумаге, заготовка кладётся в него")
     p.add_argument("--no-ring", action="store_true", help="рисовать только кресты, без кольца по размеру отверстия")
     g = p.add_argument_group("G-code")
     g.add_argument("--gcode", action="store_true", help="создать G-code двух заданий: кресты и шелкография")
@@ -182,7 +185,8 @@ def main(argv: Optional[List[str]] = None) -> int:
         placement = Placement(*args.at) if args.at else None
         jobs = None
         try:
-            jobs = build_jobs(board, side, printer, pen, args.pen, placement, holes, ring=not args.no_ring)
+            jobs = build_jobs(board, side, printer, pen, args.pen, placement, holes, ring=not args.no_ring,
+                              register=args.register)
         except GCodeError as exc:
             print(f"  ! {exc}")
         paths = silk_view_paths(view, args.pen)

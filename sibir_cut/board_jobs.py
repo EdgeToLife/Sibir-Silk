@@ -114,23 +114,70 @@ class BoardJobs:
     crosses: BoardJob
     silk: BoardJob
     prime_area: PrimeArea
+    register: str = "holes"      # "holes": crosses under mounting holes; "outline": board contour on paper
+    frame: List[Path] = field(default_factory=list)  # outline frame, view coordinates
+
+
+def _signed_area(loop: Path) -> float:
+    return 0.5 * sum(x0 * y1 - x1 * y0 for (x0, y0), (x1, y1) in zip(loop, loop[1:] + loop[:1]))
+
+
+def offset_closed(loop: Path, d: float) -> Path:
+    """Offset a closed polyline outward by d (mitred corners, clamped on sharp turns)."""
+    pts = [p for i, p in enumerate(loop) if i == 0 or math.hypot(p[0] - loop[i - 1][0], p[1] - loop[i - 1][1]) > 1e-6]
+    if len(pts) > 1 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) < 1e-6:
+        pts = pts[:-1]
+    n = len(pts)
+    if n < 3:
+        return list(loop)
+    sign = 1.0 if _signed_area(pts) > 0 else -1.0   # CCW: outward normal is (dy, -dx)
+    normals = []
+    for i in range(n):
+        (x0, y0), (x1, y1) = pts[i], pts[(i + 1) % n]
+        ln = math.hypot(x1 - x0, y1 - y0) or 1.0
+        normals.append((sign * (y1 - y0) / ln, -sign * (x1 - x0) / ln))
+    out = []
+    for i in range(n):
+        a, b = normals[i - 1], normals[i]
+        k = max(0.25, 1.0 + a[0] * b[0] + a[1] * b[1])
+        out.append((pts[i][0] + (a[0] + b[0]) * d / k, pts[i][1] + (a[1] + b[1]) * d / k))
+    return out + [out[0]]
+
+
+def outline_frame(view: SideView, pen_width: float) -> List[Path]:
+    """Board contour drawn on paper so that the inner edge of the ink touches the board edge."""
+    loops = join_close_endpoints([list(p) for p in view.outline if len(p) >= 2], 0.05)
+    out = []
+    for p in loops:
+        closed = len(p) >= 4 and math.hypot(p[0][0] - p[-1][0], p[0][1] - p[-1][1]) < 0.05
+        out.append(offset_closed(p, pen_width / 2.0) if closed else p)
+    return out
 
 
 def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSettings, pen_width: float = 0.8,
                placement: Optional[Placement] = None, holes: Optional[Sequence[Hole]] = None,
-               ring: bool = True, prime_area: Optional[PrimeArea] = None) -> BoardJobs:
+               ring: bool = True, prime_area: Optional[PrimeArea] = None, register: str = "holes") -> BoardJobs:
     view = board.side(side)
     if placement is None:
         placement = default_placement(view, printer)
     to_bed = placement.mapper(view)
-    reg = list(holes) if holes is not None else registration_holes(view.holes)
-    if len(reg) < 2:
-        raise GCodeError("Для совмещения нужно минимум два крепёжных отверстия (Ø ≥ 2 мм). "
-                         "Добавьте их в проект или укажите отверстия вручную.")
+    frame: List[Path] = []
+    if register == "outline":
+        reg = []
+        frame = outline_frame(view, pen_width)
+        cross = [[to_bed(x, y) for x, y in p] for p in frame]
+    elif register == "holes":
+        reg = list(holes) if holes is not None else registration_holes(view.holes)
+        if len(reg) < 2:
+            raise GCodeError("Для совмещения нужно минимум два крепёжных отверстия (Ø ≥ 2 мм). "
+                             "Добавьте их в проект, укажите отверстия вручную или совмещайте по контуру (--register outline).")
+        cross = []
+        for h in reg:
+            bx, by = to_bed(h.x, h.y)
+            cross.extend(cross_paths(bx, by, h.diameter, ring))
+    else:
+        raise GCodeError(f"Неизвестный способ совмещения: {register!r}")
     holes_bed = [to_bed(h.x, h.y) for h in reg]
-    cross = []
-    for h, (bx, by) in zip(reg, holes_bed):
-        cross.extend(cross_paths(bx, by, h.diameter, ring))
     if prime_area is None:
         prime_area = default_prime_area(view, placement)
     n_prime = max(0, int(getattr(pen, "prime_strokes", 0) or 0))
@@ -141,11 +188,11 @@ def build_jobs(board: Board, side: str, printer: PrinterProfile, pen: PenSetting
     crosses_job = BoardJob("crosses", side, optimize_order(cross), prime_area.strokes(0, n_prime))
     reprime = prime_area.strokes(2 * n_prime, 6) if float(getattr(pen, "reprime_every_mm", 0) or 0) > 0 else []
     silk_job = BoardJob("silk", side, silk, prime_area.strokes(n_prime, n_prime), reprime)
-    return BoardJobs(side, placement, reg, holes_bed, crosses_job, silk_job, prime_area)
+    return BoardJobs(side, placement, reg, holes_bed, crosses_job, silk_job, prime_area, register, frame)
 
 
 def job_gcode(job: BoardJob, printer: PrinterProfile, pen: PenSettings, contact_z: Optional[float] = None,
               air_test: bool = False):
-    title = ("кресты на бумаге" if job.name == "crosses" else "шелкография") + f", сторона {job.side}"
+    title = ("метки совмещения на бумаге" if job.name == "crosses" else "шелкография") + f", сторона {job.side}"
     return generate_gcode(job.paths, printer, pen, air_test, contact_z=contact_z,
                           prime_paths=job.prime_paths, reprime_paths=job.reprime_paths, title=title)

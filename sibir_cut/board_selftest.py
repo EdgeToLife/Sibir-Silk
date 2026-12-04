@@ -119,6 +119,16 @@ def _sample_board_tests(td: str) -> None:
     jobs = build_jobs(board, "top", printer, pen_settings, pen, Placement(100.0, 100.0))
     hx, hy = jobs.holes_bed[0]
     h0 = jobs.holes[0]
+    # Outline registration: board contour offset outward by half the pen width.
+    oj = build_jobs(board, "top", printer, pen_settings, pen, Placement(100.0, 100.0), register="outline")
+    _check(not oj.holes and len(oj.frame) == 1 and len(oj.crosses.paths) == 1, f"Outline frame wrong: {oj.frame}")
+    fx = [x for x, _ in oj.crosses.paths[0]]
+    fy = [y for _, y in oj.crosses.paths[0]]
+    _check(_near(min(fx), 100.0 - pen / 2) and _near(max(fx), 150.0 + pen / 2)
+           and _near(min(fy), 100.0 - pen / 2) and _near(max(fy), 135.0 + pen / 2),
+           f"Outline frame not offset by half the pen: {min(fx)}..{max(fx)}, {min(fy)}..{max(fy)}")
+    _check("Совмещение по контуру" in report_text(board.side("top"), pen, find_conflicts([], [], pen, 0.4), oj),
+           "Outline report text missing")
     _check(_near(hx, h0.x - 0 + 100.0) and _near(hy, h0.y + sb.HEIGHT + 100.0), "Hole placement on the bed wrong")
     g1, _ = job_gcode(jobs.crosses, printer, pen_settings, contact_z=6.0)
     g2, _ = job_gcode(jobs.silk, printer, pen_settings, contact_z=7.6)

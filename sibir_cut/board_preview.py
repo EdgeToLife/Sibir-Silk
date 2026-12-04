@@ -89,6 +89,8 @@ def preview_svg(view: SideView, pen_width: float, conflicts: ConflictReport,
             out.append(f'<line x1="{hole.x - arm:.3f}" y1="{hole.y:.3f}" x2="{hole.x + arm:.3f}" y2="{hole.y:.3f}"/>')
             out.append(f'<line x1="{hole.x:.3f}" y1="{hole.y - arm:.3f}" x2="{hole.x:.3f}" y2="{hole.y + arm:.3f}"/>')
             out.append(f'<circle cx="{hole.x:.3f}" cy="{hole.y:.3f}" r="{hole.diameter / 2:.3f}"/>')
+        for p in jobs.frame:
+            out.append(f'<polyline points="{_pts(p)}"/>')
         out.append('</g>')
     out.append('</g>')
     # Legend (outside the flipped group so the text is readable).
@@ -130,10 +132,14 @@ def report_text(view: SideView, pen_width: float, conflicts: ConflictReport, job
     if jobs is not None:
         lines.append("")
         lines.append(f"Размещение на столе: левый нижний угол платы X {jobs.placement.x:.1f}, Y {jobs.placement.y:.1f} мм.")
-        lines.append("Реперные отверстия (Gerber → стол):")
-        for hole, (bx, by) in zip(jobs.holes, jobs.holes_bed):
-            gx, gy = view.to_board(hole.x, hole.y)
-            lines.append(f"  Ø{hole.diameter:.2f}  X {gx:8.3f}  Y {gy:8.3f}  →  стол X {bx:7.2f}  Y {by:7.2f}")
-        lines.append(f"Задание 1 (кресты): линий {len(jobs.crosses.paths)}, штрихов прокачки {len(jobs.crosses.prime_paths)}.")
+        if jobs.register == "outline":
+            lines.append(f"Совмещение по контуру: задание 1 рисует контур платы снаружи (внутренний край линии = край платы), "
+                         f"линий {len(jobs.frame)}.")
+        else:
+            lines.append("Реперные отверстия (Gerber → стол):")
+            for hole, (bx, by) in zip(jobs.holes, jobs.holes_bed):
+                gx, gy = view.to_board(hole.x, hole.y)
+                lines.append(f"  Ø{hole.diameter:.2f}  X {gx:8.3f}  Y {gy:8.3f}  →  стол X {bx:7.2f}  Y {by:7.2f}")
+        lines.append(f"Задание 1 ({'контур' if jobs.register == 'outline' else 'кресты'}): линий {len(jobs.crosses.paths)}, штрихов прокачки {len(jobs.crosses.prime_paths)}.")
         lines.append(f"Задание 2 (шелкография): линий {len(jobs.silk.paths)}, {jobs.silk.length:.0f} мм, штрихов прокачки {len(jobs.silk.prime_paths)}.")
     return "\n".join(lines) + "\n"
